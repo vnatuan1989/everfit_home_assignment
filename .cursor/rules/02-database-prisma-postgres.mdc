@@ -1,0 +1,28 @@
+---
+description: PostgreSQL snake_case naming, Prisma mapping, integrity constraints, indexing, and transaction rules
+globs: prisma/**/*, src/infrastructure/prisma/**/*, src/modules/**/*
+alwaysApply: false
+---
+
+# PostgreSQL & Prisma Standards
+
+## Naming & Mapping
+- **Database layer (PostgreSQL):** Strictly `snake_case` for all tables, columns, primary keys, foreign keys, unique constraints, check constraints, and indexes.
+  - Index prefix: `idx_<table>_<desc>`, Unique: `uq_<table>_<desc>`, FK: `fk_<table>_<desc>`, Check: `chk_<table>_<desc>`.
+- **Prisma schema:** Model names in `PascalCase`, field names in `camelCase`, explicitly mapped via `@@map("snake_case")` and `@map("snake_case")`.
+- Primary keys use PostgreSQL `UUID` (`@db.Uuid`, default `gen_random_uuid()`).
+
+## Approved Schema Invariants (10 Tables, No `users` Table)
+- Tables: `muscle_groups`, `exercises`, `exercise_muscle_groups`, `workout_sessions`, `workout_exercises`, `workout_sets`, `personal_records`, `personal_record_history`, `idempotency_keys`, `workout_anomalies`.
+- `workout_sets` stores ALL three weight columns: `original_weight NUMERIC(12,4)`, `original_unit VARCHAR(20)` (NOT enum-locked in DB so new units like `stone` need zero migrations), and `weight_kg NUMERIC(12,4)`.
+- All foreign keys use `ON DELETE RESTRICT`. Never cascade-delete workouts or catalog records.
+- `workout_sessions` uses soft delete (`deleted_at`, `deleted_by`, `deletion_reason`); active queries always filter `deleted_at IS NULL`.
+- Maintain composite FK integrity (`workout_sets -> workout_exercises` via `(workout_exercise_id, workout_session_id)`; PR tables -> `workout_sets` via `(source_set_id, source_session_id)` plus single mandatory FK on `source_session_id` and `CHECK` tying `source_set_id IS NULL` iff `metric_type = 'MAX_SESSION_REPS'`).
+- Enable `pg_trgm` and GIN index on `exercises(name)` for partial-match filtering; keep partial B-Tree `(user_id, workout_date DESC, id DESC) WHERE deleted_at IS NULL` on `workout_sessions`.
+
+## Migrations & Transactions
+- Never edit or delete an already-applied migration file; create a new migration for changes.
+- Keep partial unique indexes, composite FKs, `CHECK` constraints, and `pg_trgm` GIN indexes in custom SQL migrations where Prisma DSL cannot express them.
+- Execute bulk workout writes, idempotency recording, PR updates, and soft-delete PR rebuilds atomically inside `prisma.$transaction()`.
+- Never use `SELECT`-then-`INSERT` for idempotency or PR snapshot updates (race condition); use unique constraints + `ON CONFLICT` / atomic conditional upserts with deterministic lock ordering.
+- Batch load related exercises and sets to prevent N+1 queries.

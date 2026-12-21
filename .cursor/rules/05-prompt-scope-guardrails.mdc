@@ -1,0 +1,14 @@
+---
+description: Enforces prompt-driven execution, strict file-change boundaries, security self-audit, and PROMPT_TRACKER updates
+alwaysApply: true
+---
+
+# Prompt Execution & Scope Guardrails
+
+When executing a numbered prompt from `ai_docs/prompts/` (e.g., `P01`, `P02`):
+1. Read ONLY the prompt file and its explicitly listed reference specs/files.
+2. Create or modify **ONLY** the files listed in the prompt's **Allowed Files** section. If another file must change, STOP and ask before editing.
+3. Never delete or overwrite existing approved docs (`ai_docs/`, `application_docs/`, `README.md`) unless explicitly authorized.
+4. Run every command listed in **Verification Gate** and report exact outputs honestly (never claim a command passed if it was not executed or failed).
+5. End every run with a **Security Self-Check** confirming no hardcoded secrets, raw unsafe SQL, disabled validation, or unexpected dependencies were introduced.
+6. Do NOT mark a task `DONE` in `ai_docs/prompts/PROMPT_TRACKER.md` — set it to `REVIEW` only after human review completes. Never fabricate git commits.

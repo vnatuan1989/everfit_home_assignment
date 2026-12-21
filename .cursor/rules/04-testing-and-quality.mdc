@@ -1,0 +1,13 @@
+---
+description: Testing standards for Jest unit tests and Supertest integration/E2E tests
+globs: test/**/*.ts, src/**/*.spec.ts
+alwaysApply: false
+---
+
+# Testing & Verification Standards
+
+- Unit tests (`src/**/*.spec.ts`): fast, isolated, deterministic; test domain rules, edge cases, `Decimal` precision, tie-breaking, and error paths.
+- Integration/E2E tests (`test/**/*.e2e-spec.ts`): exercise real NestJS HTTP pipeline (validation pipe, exception filter, Swagger/DTO mapping) against a real test PostgreSQL database — never mock Prisma for constraint/concurrency/transaction tests.
+- Name test variables clearly (`inputSession`, `expectedKg`, `actualPr`). Use fixed UTC timestamps instead of `new Date()`/`Date.now()` to prevent flakiness.
+- Cover security & abuse cases: invalid units, non-whitelisted fields, invalid UUIDs, negative reps/weights, oversized arrays, SQLi strings in `exerciseName`, mismatched `Idempotency-Key` payloads, concurrent writes, cross-user deletion attempts.
+- **Never weaken assertions, skip failing tests, or disable lint/strict rules just to make tests pass.** Fix the underlying code.

@@ -1,0 +1,29 @@
+---
+description: NestJS TypeScript naming conventions, module layout, and code quality rules
+globs: src/**/*.ts, test/**/*.ts
+alwaysApply: false
+---
+
+# NestJS & TypeScript Coding Standards
+
+## Naming Conventions
+- **PascalCase (UpperCamelCase):** Classes, Modules, Controllers, Services, Guards, Interceptors, Pipes, Filters, DTOs, Interfaces, Types, Enums (e.g., `WorkoutLoggingService`, `CreateWorkoutDto`).
+- **camelCase (lowerCamelCase):** Functions, methods, variables, properties, parameters, JSON request/response fields (e.g., `logWorkoutSession()`, `userId`, `workoutDate`, `weightKg`).
+- **UPPER_SNAKE_CASE:** Constants, enum members, environment variables (e.g., `MAX_EXERCISES_PER_SESSION`, `MAX_SESSION_REPS`, `DATABASE_URL`).
+- **kebab-case:** All folders and filenames using standard NestJS suffixes:
+  - `*.module.ts`, `*.controller.ts`, `*.service.ts`, `*.dto.ts`, `*.interface.ts`, `*.strategy.ts`, `*.filter.ts`, `*.guard.ts`, `*.spec.ts`.
+- Use verb-first method names (`findHistory`, `calculateMetrics`, `recomputeSnapshot`); prefix booleans with `is`, `has`, or `can`.
+
+## Modular Monolith Structure
+- Organize domain logic under `src/modules/<module-name>/` (`exercise-catalog`, `unit-conversion`, `workout-logging`, `workout-history`, `personal-records`, `anomaly-detection`).
+- Shared cross-cutting code lives in `src/config/`, `src/common/`, `src/infrastructure/prisma/`, `src/health/`.
+- Controllers handle HTTP routing, validation decorators, Swagger decorators, and delegation only — zero business logic or direct Prisma queries inside controllers.
+- Avoid circular module dependencies; inject services via NestJS DI and export only intended public services.
+
+## TypeScript & Precision
+- Strict mode enabled (`strict: true`, `noImplicitAny: true`, `noUncheckedIndexedAccess: true`). Avoid `any`; use `unknown` + type narrowing.
+- One primary exported class per file; avoid magic numbers (extract named constants).
+- Prefer early returns over deep nesting; keep functions cohesive and single-purpose.
+- Use `Decimal` (from `decimal.js` / Prisma Decimal) for all weight conversions, volumes, and 1RM calculations — never raw IEEE-754 floating-point math.
+- All timestamps stored and manipulated in UTC.
+- Use `@ApiProperty` / `@ApiOperation` / `@ApiResponse` Swagger decorators on public controllers and DTOs.

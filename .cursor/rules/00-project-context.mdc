@@ -1,0 +1,24 @@
+---
+description: Core architecture, stack, and scope boundaries for the Everfit Workout Logging API
+alwaysApply: true
+---
+
+# Project Context & Hard Boundaries
+
+- **Project:** Everfit Workout Logging API (Modular Monolith, REST API).
+- **Stack:** Node.js, NestJS, TypeScript (strict), PostgreSQL 16, Prisma ORM, `class-validator`/`class-transformer`, Swagger/OpenAPI, Pino logger, Jest + Supertest, Docker Compose.
+- **Language:** All code, identifiers, comments, commits, and docs in English.
+- **Source of Truth:** Always respect approved Phase 0 specs before writing code:
+  - `@ai_docs/DECISION_LOG.md`
+  - `@application_docs/01_REQUIREMENTS/REQUIREMENTS.md`
+  - `@application_docs/02_SYSTEM_DESIGN/SDD.md`
+  - `@application_docs/03_DATABASE_DESIGN/ERD.md`
+  - `@application_docs/03_DATABASE_DESIGN/DATA_DICTIONARY.md`
+  - `@application_docs/03_DATABASE_DESIGN/INDEX_STRATEGY.md`
+  - `@application_docs/04_API_DESIGN/API_SPECIFICATION.md`
+- **Hard Scope Rules:**
+  - NO `users` table and NO authentication/JWT (external `userId` UUID passed per API contract).
+  - Controlled Exercise Catalog only; never allow client-created custom exercise names.
+  - NO microservices, NO Redis, NO hard delete on workout records.
+  - Do NOT overwrite `README.md`, `ai_docs/`, or `application_docs/` unless the active prompt explicitly lists them.
+  - Ask before adding any new npm dependency not specified in the active prompt.

@@ -1,0 +1,31 @@
+---
+description: Mandatory security hardening rules to prevent vulnerabilities across NestJS, Prisma, Docker, and configuration
+alwaysApply: true
+---
+
+# Security & Hardening Rules (Mandatory)
+
+## Injection & Code Execution Prevention
+- **SQL Injection:** Use Prisma query builders or tagged-template `$queryRaw` / `$executeRaw` with bound parameters only. NEVER use `$queryRawUnsafe`, `$executeRawUnsafe`, string concatenation, or template literals building SQL clauses from input. Allowlist any dynamic sort/filter column names.
+- **No Dangerous Execution:** Never use `eval()`, `new Function()`, `vm`, or `child_process` (`exec`/`spawn`) with dynamic or user-controlled input.
+- **ReDoS Prevention:** Never construct `new RegExp(userInput)`. Partial exercise-name search must use parameterized SQL (`ILIKE` backed by `pg_trgm`) or safe string operations.
+- **Prototype Pollution / Path Traversal:** Never merge arbitrary raw JSON into objects using unsafe deep-merge helpers; never build filesystem paths from user input.
+
+## Input Validation, Bounds & Mass Assignment
+- Configure global `ValidationPipe` with `whitelist: true`, `forbidNonWhitelisted: true`, `transform: true`, `transformOptions: { enableImplicitConversion: false }`.
+- Every endpoint param/query/body uses an explicit typed DTO or `ParseUUIDPipe`. Never accept raw `req.body` or `any`.
+- Enforce strict bounds: HTTP JSON body size limit (`1mb`), max exercises per session, max sets per exercise, max pagination `limit` (100), and max `Idempotency-Key` length (128).
+- Always scope queries, updates, and soft deletes by `userId` (even with auth out of scope) to prevent accidental cross-user IDOR.
+
+## Secrets, Config & HTTP Hardening
+- Never hardcode secrets, tokens, API keys, or production database passwords in code, tests, Dockerfiles, or committed compose files. Use `.env.example` with placeholder values only; ensure `.env` is in `.gitignore`.
+- Validate all required environment variables at startup; fail fast on invalid/missing config.
+- Enable `helmet()`, explicit env-driven CORS (never `origin: '*'` combined with `credentials: true`), and `@nestjs/throttler` rate limiting (Phase 6 / scaffolded cleanly).
+- Global exception filter must NEVER leak stack traces, SQL text, Prisma `meta`, or internal file paths in production error responses. Return structured error envelopes with `requestId`.
+- Configure Pino logger `redact` for `req.headers.authorization`, `req.headers.cookie`, and sensitive fields; never log raw credentials or huge request bodies.
+
+## Docker & Supply-Chain Hygiene
+- `Dockerfile`: multi-stage build, pinned LTS Node image (`node:22-alpine`), non-root `USER node`, `npm ci --omit=dev` (or frozen lockfile) for runtime image. Always pair with `.dockerignore` excluding `.env`, `node_modules`, `.git`, `dist`.
+- `docker-compose.yml`: pin PostgreSQL image (`postgres:16-alpine`), bind host port to `127.0.0.1`, use env-substituted credentials with healthchecks, never `privileged: true`.
+- Never run commands that disable SSL verification or weaken lint/type/security checks.
+- Do not introduce unapproved packages; prefer well-maintained official packages and keep lockfiles committed.
