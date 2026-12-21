@@ -7,8 +7,8 @@
 
 | Order | Prompt ID | Phase | Title | Depends On | Status | Affected Files (Scope) | Security Gate | Git Commit |
 |---:|---|---|---|---|---|---|---|---|
-| 0 | `P00` | Setup | Create `.cursor/rules/*.mdc` & `ai_docs/prompts/` | Phase 0 approved | `READY` | `.cursor/rules/*.mdc`, `ai_docs/prompts/*` | N/A (docs/rules) | — |
-| 1 | `P01` | Phase 1 | NestJS bootstrap, TS strict, ESLint naming rules, env validation | `P00` | `READY` | `package.json`, `package-lock.json`, `tsconfig*.json`, `eslint.config.mjs`, `.prettierrc`, `nest-cli.json`, `.gitignore` (merge), `.env.example`, `src/main.ts`, `src/app.module.ts`, `src/config/*` | Pending | — |
+| 0 | `P00` | Setup | Create `.cursor/rules/*.mdc` & `ai_docs/prompts/` | Phase 0 approved | `READY` | `.cursor/rules/*.mdc`, `ai_docs/prompts/*` | N/A (docs/rules) | DONE |
+| 1 | `P01` | Phase 1 | NestJS bootstrap, TS strict, ESLint naming rules, env validation | `P00` | `REVIEW` | `package.json`, `package-lock.json`, `tsconfig*.json`, `eslint.config.mjs`, `.prettierrc`, `nest-cli.json`, `.gitignore` (merge), `.env.example`, `src/main.ts`, `src/app.module.ts`, `src/config/*` | DONE | Security Gate: Passed |
 | 2 | `P02` | Phase 1 | Docker Compose (PG16), Dockerfile, PrismaService, Pino, ExceptionFilter, Helmet/CORS/ValidationPipe, `/health`, Swagger | `P01` | `TODO` | `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `prisma/schema.prisma` (stub), `src/infrastructure/prisma/*`, `src/common/*`, `src/health/*`, `src/main.ts`, `src/app.module.ts`, `test/health.e2e-spec.ts` | Pending | — |
 | 3 | `P03` | Phase 2 | Full Prisma schema (10 tables, `snake_case` DB) + Custom SQL migration (composite FKs, CHECKs, partial UK, `pg_trgm` GIN) | `P02` | `TODO` | `prisma/schema.prisma`, `prisma/migrations/*` | Pending | — |
 | 4 | `P04` | Phase 2 | Idempotent seed script + `UnitConversionModule` (Strategy/Registry: `kg`, `lb`, extensible) + UTC date utils + unit tests | `P03` | `TODO` | `prisma/seed.ts`, `src/modules/unit-conversion/*`, `src/modules/exercise-catalog/*`, `src/common/utils/*` | Pending | — |
@@ -26,3 +26,4 @@
 | Date (UTC+7) | Prompt ID | Outcome | Reviewer Notes / Issues Caught & Fixed | Next Action |
 |---|---|---|---|---|
 | 2026-12-21 | `P00` | Pending creation | Rules & prompt tracker designed; ready to commit to repo | Run `P01` |
+| 2026-12-21 | `P01` | Verification passed; awaiting review | NestJS 11 + TS 5.9 chosen so Jest, ESLint naming rules, and TypeScript 5.x stay compatible with Node 22. Env validation fails fast. | Human review of `P01` |
