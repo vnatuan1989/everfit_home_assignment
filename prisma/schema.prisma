@@ -6,3 +6,200 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+model MuscleGroup {
+  id        String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code      String   @unique(map: "uq_muscle_groups_code") @db.VarChar(50)
+  name      String   @db.VarChar(100)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  exerciseMuscleGroups ExerciseMuscleGroup[]
+
+  @@id([id], map: "pk_muscle_groups")
+  @@map("muscle_groups")
+}
+
+model Exercise {
+  id           String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String   @unique(map: "uq_exercises_code") @db.VarChar(50)
+  name         String   @db.VarChar(150)
+  description  String?  @db.Text
+  exerciseType String   @map("exercise_type") @db.VarChar(30)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  exerciseMuscleGroups  ExerciseMuscleGroup[]
+  workoutExercises      WorkoutExercise[]
+  personalRecords       PersonalRecord[]
+  personalRecordHistory PersonalRecordHistory[]
+
+  @@id([id], map: "pk_exercises")
+  @@map("exercises")
+}
+
+model ExerciseMuscleGroup {
+  exerciseId    String   @map("exercise_id") @db.Uuid
+  muscleGroupId String   @map("muscle_group_id") @db.Uuid
+  role          String   @db.VarChar(20)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  exercise    Exercise    @relation(fields: [exerciseId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_exercise_muscle_groups_exercise_id")
+  muscleGroup MuscleGroup @relation(fields: [muscleGroupId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_exercise_muscle_groups_muscle_group_id")
+
+  @@id([exerciseId, muscleGroupId], map: "pk_exercise_muscle_groups")
+  @@index([muscleGroupId, exerciseId], map: "idx_emg_muscle_exercise")
+  @@map("exercise_muscle_groups")
+}
+
+model WorkoutSession {
+  id             String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  workoutDate    DateTime  @map("workout_date") @db.Timestamptz
+  sourceType     String    @default("MANUAL") @map("source_type") @db.VarChar(20)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz
+  deletedBy      String?   @map("deleted_by") @db.Uuid
+  deletionReason String?   @map("deletion_reason") @db.VarChar(500)
+
+  workoutExercises      WorkoutExercise[]
+  workoutSets           WorkoutSet[]
+  personalRecords       PersonalRecord[]
+  personalRecordHistory PersonalRecordHistory[]
+  idempotencyKeys       IdempotencyKey[]
+  workoutAnomalies      WorkoutAnomaly[]
+
+  @@id([id], map: "pk_workout_sessions")
+  @@map("workout_sessions")
+}
+
+model WorkoutExercise {
+  id                   String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workoutSessionId     String   @map("workout_session_id") @db.Uuid
+  exerciseId           String   @map("exercise_id") @db.Uuid
+  exerciseNameSnapshot String   @map("exercise_name_snapshot") @db.VarChar(150)
+  exerciseTypeSnapshot String   @map("exercise_type_snapshot") @db.VarChar(30)
+  position             Int      @db.SmallInt
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  workoutSession WorkoutSession @relation(fields: [workoutSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_workout_exercises_workout_session_id")
+  exercise       Exercise       @relation(fields: [exerciseId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_workout_exercises_exercise_id")
+  workoutSets    WorkoutSet[]   @relation("WorkoutSetExerciseSession")
+
+  @@id([id], map: "pk_workout_exercises")
+  @@unique([workoutSessionId, position], map: "uq_we_session_position")
+  @@unique([id, workoutSessionId], map: "uq_workout_exercise_session")
+  @@index([exerciseId, workoutSessionId], map: "idx_we_exercise_session")
+  @@map("workout_exercises")
+}
+
+model WorkoutSet {
+  id                String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workoutExerciseId String   @map("workout_exercise_id") @db.Uuid
+  workoutSessionId  String   @map("workout_session_id") @db.Uuid
+  setNumber         Int      @map("set_number") @db.SmallInt
+  reps              Int
+  originalWeight    Decimal  @map("original_weight") @db.Decimal(12, 4)
+  originalUnit      String   @map("original_unit") @db.VarChar(20)
+  weightKg          Decimal  @map("weight_kg") @db.Decimal(12, 4)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  workoutExercise       WorkoutExercise         @relation("WorkoutSetExerciseSession", fields: [workoutExerciseId, workoutSessionId], references: [id, workoutSessionId], onDelete: Restrict, onUpdate: Restrict, map: "fk_set_exercise_session")
+  workoutSession        WorkoutSession          @relation(fields: [workoutSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_workout_sets_workout_session_id")
+  personalRecords       PersonalRecord[]
+  personalRecordHistory PersonalRecordHistory[]
+
+  @@id([id], map: "pk_workout_sets")
+  @@unique([workoutExerciseId, setNumber], map: "uq_wset_exercise_number")
+  @@unique([id, workoutSessionId], map: "uq_workout_set_session")
+  @@index([workoutSessionId], map: "idx_wset_session")
+  @@map("workout_sets")
+}
+
+model PersonalRecord {
+  id                 String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  exerciseId         String    @map("exercise_id") @db.Uuid
+  metricType         String    @map("metric_type") @db.VarChar(30)
+  bestValue          Decimal   @map("best_value") @db.Decimal(14, 4)
+  unit               String    @db.VarChar(20)
+  sourceSessionId    String    @map("source_session_id") @db.Uuid
+  sourceSetId        String?   @map("source_set_id") @db.Uuid
+  achievedAt         DateTime  @map("achieved_at") @db.Timestamptz
+  isActive           Boolean   @default(true) @map("is_active")
+  invalidatedAt      DateTime? @map("invalidated_at") @db.Timestamptz
+  invalidationReason String?   @map("invalidation_reason") @db.VarChar(500)
+  updatedAt          DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+
+  exercise      Exercise       @relation(fields: [exerciseId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_personal_records_exercise_id")
+  sourceSession WorkoutSession @relation(fields: [sourceSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_personal_records_source_session_id")
+  sourceSet     WorkoutSet?    @relation(fields: [sourceSetId, sourceSessionId], references: [id, workoutSessionId], onDelete: Restrict, onUpdate: Restrict, map: "fk_pr_source_set_session")
+
+  @@id([id], map: "pk_personal_records")
+  @@unique([userId, exerciseId, metricType], map: "uq_pr_user_exercise_metric")
+  @@index([sourceSessionId], map: "idx_pr_source_session")
+  @@map("personal_records")
+}
+
+model PersonalRecordHistory {
+  id                 String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  exerciseId         String    @map("exercise_id") @db.Uuid
+  metricType         String    @map("metric_type") @db.VarChar(30)
+  achievedValue      Decimal   @map("achieved_value") @db.Decimal(14, 4)
+  unit               String    @db.VarChar(20)
+  sourceSessionId    String    @map("source_session_id") @db.Uuid
+  sourceSetId        String?   @map("source_set_id") @db.Uuid
+  achievedAt         DateTime  @map("achieved_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  invalidatedAt      DateTime? @map("invalidated_at") @db.Timestamptz
+  invalidationReason String?   @map("invalidation_reason") @db.VarChar(500)
+
+  exercise      Exercise       @relation(fields: [exerciseId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_personal_record_history_exercise_id")
+  sourceSession WorkoutSession @relation(fields: [sourceSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_personal_record_history_source_session_id")
+  sourceSet     WorkoutSet?    @relation(fields: [sourceSetId, sourceSessionId], references: [id, workoutSessionId], onDelete: Restrict, onUpdate: Restrict, map: "fk_prh_source_set_session")
+
+  @@id([id], map: "pk_personal_record_history")
+  @@index([sourceSessionId], map: "idx_prh_source_session")
+  @@map("personal_record_history")
+}
+
+model IdempotencyKey {
+  id             String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(128)
+  requestHash    String   @map("request_hash") @db.VarChar(64)
+  status         String   @default("COMPLETED") @db.VarChar(20)
+  responseStatus Int?     @map("response_status") @db.SmallInt
+  responseBody   Json?    @map("response_body")
+  resourceId     String?  @map("resource_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz
+
+  resource WorkoutSession? @relation(fields: [resourceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_idempotency_keys_resource_id")
+
+  @@id([id], map: "pk_idempotency_keys")
+  @@unique([userId, idempotencyKey], map: "uq_idem_user_key")
+  @@index([expiresAt], map: "idx_idem_expires_at")
+  @@map("idempotency_keys")
+}
+
+model WorkoutAnomaly {
+  id               String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workoutSessionId String    @map("workout_session_id") @db.Uuid
+  anomalyType      String    @map("anomaly_type") @db.VarChar(50)
+  severity         String    @db.VarChar(20)
+  status           String    @default("OPEN") @db.VarChar(20)
+  details          Json?
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  reviewedAt       DateTime? @map("reviewed_at") @db.Timestamptz
+
+  workoutSession WorkoutSession @relation(fields: [workoutSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_workout_anomalies_workout_session_id")
+
+  @@id([id], map: "pk_workout_anomalies")
+  @@index([workoutSessionId, status], map: "idx_wa_session_status")
+  @@map("workout_anomalies")
+}
