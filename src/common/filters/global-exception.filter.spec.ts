@@ -1,8 +1,12 @@
 import {
   ArgumentsHost,
   BadRequestException,
+  HttpException,
   HttpStatus,
   InternalServerErrorException,
+  Logger,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { GlobalExceptionFilter } from './global-exception.filter';
 
@@ -92,5 +96,97 @@ describe('GlobalExceptionFilter', () => {
     ]);
     expect(responseBody.requestId).toBe('req-safe-400');
     expect(responseBody.path).toBe('/api/v1/workouts');
+  });
+
+  it('emits a validated custom application code for 4xx errors', () => {
+    const { host, json } = createHost({
+      url: '/api/v1/workouts',
+      requestId: 'req-custom-code',
+    });
+
+    filter.catch(
+      new UnprocessableEntityException({
+        statusCode: 422,
+        error: 'Unprocessable Entity',
+        message: 'Referenced exercise is not in the active controlled catalog',
+        code: 'EXERCISE_NOT_FOUND_OR_INACTIVE',
+      }),
+      host,
+    );
+
+    const responseBody = json.mock.calls[0]?.[0] as JsonBody;
+    expect(responseBody.code).toBe('EXERCISE_NOT_FOUND_OR_INACTIVE');
+    expect(responseBody.errorCode).toBe('EXERCISE_NOT_FOUND_OR_INACTIVE');
+  });
+
+  it('rejects malformed custom codes and injection strings', () => {
+    const { host, json } = createHost({
+      url: '/api/v1/workouts',
+      requestId: 'req-bad-code',
+    });
+
+    filter.catch(
+      new HttpException(
+        {
+          statusCode: 400,
+          message: 'bad code',
+          code: 'invalid-code; DROP TABLE',
+        },
+        400,
+      ),
+      host,
+    );
+
+    const responseBody = json.mock.calls[0]?.[0] as JsonBody;
+    expect(responseBody.code).toBe('VALIDATION_ERROR');
+    expect(JSON.stringify(responseBody)).not.toContain('DROP TABLE');
+  });
+
+  it('maps 503 to SERVICE_UNAVAILABLE and logs status 500+', () => {
+    const loggerError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation();
+    const { host, status, json } = createHost({
+      url: '/health',
+      requestId: 'req-safe-503',
+    });
+
+    filter.catch(
+      new ServiceUnavailableException('database ping failed: secret'),
+      host,
+    );
+
+    expect(status).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
+    const responseBody = json.mock.calls[0]?.[0] as JsonBody;
+    expect(responseBody.code).toBe('SERVICE_UNAVAILABLE');
+    expect(responseBody.errorCode).toBe('SERVICE_UNAVAILABLE');
+    expect(responseBody.message).toBe('Internal server error');
+    expect(JSON.stringify(responseBody)).not.toContain('secret');
+    expect(loggerError).toHaveBeenCalled();
+    const loggedMessage = String(loggerError.mock.calls[0]?.[0] ?? '');
+    expect(loggedMessage).toContain('req-safe-503');
+    expect(loggedMessage).toContain('/health');
+    loggerError.mockRestore();
+  });
+
+  it('logs 500 errors with requestId and path without leaking them to the body', () => {
+    const loggerError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation();
+    const { host, json } = createHost({
+      url: '/api/v1/workouts',
+      requestId: 'req-log-500',
+    });
+
+    filter.catch(new InternalServerErrorException('raw db failure'), host);
+
+    const responseBody = json.mock.calls[0]?.[0] as JsonBody;
+    expect(responseBody.message).toBe('Internal server error');
+    expect(JSON.stringify(responseBody)).not.toContain('raw db failure');
+    expect(loggerError).toHaveBeenCalled();
+    const loggedMessage = String(loggerError.mock.calls[0]?.[0] ?? '');
+    expect(loggedMessage).toContain('req-log-500');
+    expect(loggedMessage).toContain('/api/v1/workouts');
+    loggerError.mockRestore();
   });
 });

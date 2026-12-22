@@ -33,6 +33,12 @@ export type LoggedWorkoutSession = {
   anomaliesFlagged: [];
 };
 
+export type WorkoutWriteResult = {
+  statusCode: number;
+  body: LoggedWorkoutSession;
+  isReplay: boolean;
+};
+
 export type ResolvedWorkoutExercise = {
   exerciseId: string;
   exerciseCode: string;

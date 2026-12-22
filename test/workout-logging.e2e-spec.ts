@@ -248,21 +248,23 @@ describe('POST /api/v1/workouts (e2e)', () => {
       });
 
     const server = app.getHttpServer() as App;
-    await request(server)
-      .post('/api/v1/workouts')
-      .send({
-        userId: TEST_USER_ID,
-        workoutDate: '2026-12-21T10:00:00.000Z',
-        exercises: [
-          {
-            exerciseId: benchPressId,
-            sets: [{ reps: 5, weight: 70, unit: 'kg' }],
-          },
-        ],
-      })
-      .expect(500);
-
-    transactionSpy.mockRestore();
+    try {
+      await request(server)
+        .post('/api/v1/workouts')
+        .send({
+          userId: TEST_USER_ID,
+          workoutDate: '2026-12-21T10:00:00.000Z',
+          exercises: [
+            {
+              exerciseId: benchPressId,
+              sets: [{ reps: 5, weight: 70, unit: 'kg' }],
+            },
+          ],
+        })
+        .expect(500);
+    } finally {
+      transactionSpy.mockRestore();
+    }
 
     const afterSessions = await prismaService.workoutSession.count({
       where: { userId: TEST_USER_ID },
@@ -274,9 +276,37 @@ describe('POST /api/v1/workouts (e2e)', () => {
     expect(afterSessions).toBe(beforeSessions);
     expect(afterExercises).toBe(beforeExercises);
   });
+
+  it('accepts an uppercase UUID exerciseId', async () => {
+    if (!app || !benchPressId) {
+      throw new Error('E2E prerequisites were not initialized');
+    }
+
+    const server = app.getHttpServer() as App;
+    const response = await request(server)
+      .post('/api/v1/workouts')
+      .send({
+        userId: TEST_USER_ID,
+        workoutDate: '2026-12-21T11:00:00.000Z',
+        exercises: [
+          {
+            exerciseId: benchPressId.toUpperCase(),
+            sets: [{ reps: 5, weight: 60, unit: 'kg' }],
+          },
+        ],
+      })
+      .expect(201);
+
+    const body = response.body as { exercises: Array<{ exerciseId: string }> };
+    expect(body.exercises[0]?.exerciseId).toBe(benchPressId);
+  });
 });
 
 async function cleanupTestRows(prismaService: PrismaService): Promise<void> {
+  await prismaService.idempotencyKey.deleteMany({
+    where: { userId: TEST_USER_ID },
+  });
+
   const sessions = await prismaService.workoutSession.findMany({
     where: { userId: TEST_USER_ID },
     select: { id: true },

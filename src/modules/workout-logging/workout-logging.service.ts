@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import {
@@ -14,14 +10,27 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CatalogExercise } from '../exercise-catalog/exercise-catalog.types';
 import { ExerciseCatalogService } from '../exercise-catalog/exercise-catalog.service';
 import { UnitConversionService } from '../unit-conversion/unit-conversion.service';
+import {
+  hashCanonicalWorkoutRequest,
+  hashesEqual,
+} from './canonical-request-hash';
 import { CreateWorkoutDto } from './create-workout.dto';
 import { CreateWorkoutExerciseDto } from './create-workout-exercise.dto';
 import { CreateWorkoutSetDto } from './create-workout-set.dto';
+import { normalizeIdempotencyKey } from './idempotency-key.util';
 import { DEFAULT_SOURCE_TYPE } from './workout-logging.constants';
+import {
+  throwExerciseNotFoundOrInactive,
+  throwIdempotencyKeyInProgress,
+  throwIdempotencyPayloadMismatch,
+  throwInvalidExerciseWeight,
+  throwUnsupportedUnit,
+} from './workout-logging.errors';
 import { toWorkoutSessionResponse } from './workout-logging.mapper';
 import {
   LoggedWorkoutSession,
   ResolvedWorkoutExercise,
+  WorkoutWriteResult,
 } from './workout-logging.types';
 
 const SESSION_INCLUDE = {
@@ -32,6 +41,8 @@ const SESSION_INCLUDE = {
     },
   },
 } satisfies Prisma.WorkoutSessionInclude;
+
+type TransactionClient = Prisma.TransactionClient;
 
 @Injectable()
 export class WorkoutLoggingService {
@@ -44,51 +55,182 @@ export class WorkoutLoggingService {
 
   async logWorkoutSession(
     input: CreateWorkoutDto,
-  ): Promise<LoggedWorkoutSession> {
+    rawIdempotencyKey?: string,
+  ): Promise<WorkoutWriteResult> {
     this.assertSessionBounds(input);
     const workoutDate = this.parseWorkoutDate(input.workoutDate);
     const resolvedExercises = await this.resolveExercises(input.exercises);
+    const idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
 
-    const createdSession = await this.prismaService.$transaction(async (tx) => {
-      const session = await tx.workoutSession.create({
-        data: {
-          userId: input.userId,
+    if (!idempotencyKey) {
+      const createdSession = await this.prismaService.$transaction((tx) =>
+        this.persistWorkoutSession(tx, input, workoutDate, resolvedExercises),
+      );
+
+      return {
+        statusCode: 201,
+        body: toWorkoutSessionResponse(createdSession),
+        isReplay: false,
+      };
+    }
+
+    const requestHash = hashCanonicalWorkoutRequest(input);
+
+    return this.prismaService.$transaction(async (tx) => {
+      const insertedRows = await tx.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO idempotency_keys (
+          id,
+          user_id,
+          idempotency_key,
+          request_hash,
+          status,
+          resource_id,
+          response_status,
+          response_body,
+          created_at,
+          expires_at
+        )
+        VALUES (
+          gen_random_uuid(),
+          ${input.userId}::uuid,
+          ${idempotencyKey},
+          ${requestHash},
+          'PROCESSING',
+          NULL,
+          NULL,
+          NULL,
+          NOW(),
+          NOW() + INTERVAL '24 hours'
+        )
+        ON CONFLICT (user_id, idempotency_key) DO NOTHING
+        RETURNING id
+      `;
+
+      const insertedId = insertedRows[0]?.id;
+      if (insertedId) {
+        const createdSession = await this.persistWorkoutSession(
+          tx,
+          input,
           workoutDate,
-          sourceType: input.sourceType ?? DEFAULT_SOURCE_TYPE,
-        },
-      });
+          resolvedExercises,
+        );
+        const responseBody = toWorkoutSessionResponse(createdSession);
 
-      for (const exercise of resolvedExercises) {
-        const workoutExercise = await tx.workoutExercise.create({
+        await tx.idempotencyKey.update({
+          where: { id: insertedId },
           data: {
-            workoutSessionId: session.id,
-            exerciseId: exercise.exerciseId,
-            exerciseNameSnapshot: exercise.exerciseName,
-            exerciseTypeSnapshot: exercise.exerciseType,
-            position: exercise.position,
+            status: 'COMPLETED',
+            resourceId: createdSession.id,
+            responseStatus: 201,
+            responseBody: JSON.parse(
+              JSON.stringify(responseBody),
+            ) as Prisma.InputJsonValue,
           },
         });
 
-        await tx.workoutSet.createMany({
-          data: exercise.sets.map((set) => ({
-            workoutExerciseId: workoutExercise.id,
-            workoutSessionId: session.id,
-            setNumber: set.setNumber,
-            reps: set.reps,
-            originalWeight: set.originalWeight,
-            originalUnit: set.originalUnit,
-            weightKg: set.weightKg,
-          })),
-        });
+        return {
+          statusCode: 201,
+          body: responseBody,
+          isReplay: false,
+        };
       }
 
-      return tx.workoutSession.findUniqueOrThrow({
-        where: { id: session.id },
-        include: SESSION_INCLUDE,
-      });
+      return this.replayOrRejectIdempotentRequest(
+        tx,
+        input.userId,
+        idempotencyKey,
+        requestHash,
+      );
+    });
+  }
+
+  private async persistWorkoutSession(
+    tx: TransactionClient,
+    input: CreateWorkoutDto,
+    workoutDate: Date,
+    resolvedExercises: ResolvedWorkoutExercise[],
+  ) {
+    const session = await tx.workoutSession.create({
+      data: {
+        userId: input.userId,
+        workoutDate,
+        sourceType: input.sourceType ?? DEFAULT_SOURCE_TYPE,
+      },
     });
 
-    return toWorkoutSessionResponse(createdSession);
+    for (const exercise of resolvedExercises) {
+      const workoutExercise = await tx.workoutExercise.create({
+        data: {
+          workoutSessionId: session.id,
+          exerciseId: exercise.exerciseId,
+          exerciseNameSnapshot: exercise.exerciseName,
+          exerciseTypeSnapshot: exercise.exerciseType,
+          position: exercise.position,
+        },
+      });
+
+      await tx.workoutSet.createMany({
+        data: exercise.sets.map((set) => ({
+          workoutExerciseId: workoutExercise.id,
+          workoutSessionId: session.id,
+          setNumber: set.setNumber,
+          reps: set.reps,
+          originalWeight: set.originalWeight,
+          originalUnit: set.originalUnit,
+          weightKg: set.weightKg,
+        })),
+      });
+    }
+
+    return tx.workoutSession.findUniqueOrThrow({
+      where: { id: session.id },
+      include: SESSION_INCLUDE,
+    });
+  }
+
+  private async replayOrRejectIdempotentRequest(
+    tx: TransactionClient,
+    userId: string,
+    idempotencyKey: string,
+    requestHash: string,
+  ): Promise<WorkoutWriteResult> {
+    const existingKey = await tx.idempotencyKey.findUnique({
+      where: {
+        userId_idempotencyKey: {
+          userId,
+          idempotencyKey,
+        },
+      },
+    });
+
+    if (!existingKey) {
+      throw new Error('Idempotency key conflict row was not found');
+    }
+
+    if (!hashesEqual(existingKey.requestHash, requestHash)) {
+      throwIdempotencyPayloadMismatch();
+    }
+
+    if (existingKey.status === 'PROCESSING') {
+      throwIdempotencyKeyInProgress();
+    }
+
+    // Expired keys still replay the original 201 body. Cleanup of expires_at
+    // is out of scope; creating a second session would violate idempotency.
+    // Soft-deleted resource sessions also replay the original creation response.
+    if (
+      existingKey.status === 'COMPLETED' &&
+      existingKey.responseBody !== null &&
+      existingKey.responseStatus !== null
+    ) {
+      return {
+        statusCode: existingKey.responseStatus,
+        body: existingKey.responseBody as unknown as LoggedWorkoutSession,
+        isReplay: true,
+      };
+    }
+
+    throw new Error('Completed idempotency key is missing a stored response');
   }
 
   private assertSessionBounds(input: CreateWorkoutDto): void {
@@ -143,9 +285,7 @@ export class WorkoutLoggingService {
       .map((exercise, index) => {
         const catalogExercise = catalogByRequestIndex.get(index);
         if (!catalogExercise) {
-          throw new UnprocessableEntityException(
-            'Referenced exercise is not in the active controlled catalog',
-          );
+          throwExerciseNotFoundOrInactive();
         }
 
         return {
@@ -166,11 +306,11 @@ export class WorkoutLoggingService {
     exercises: Array<CreateWorkoutExerciseDto & { position: number }>,
   ): Promise<Map<number, CatalogExercise>> {
     const requestedIds = exercises
-      .map((exercise) => exercise.exerciseId)
+      .map((exercise) => exercise.exerciseId?.toLowerCase())
       .filter((exerciseId): exerciseId is string => Boolean(exerciseId));
     const catalogById = new Map(
       (await this.exerciseCatalogService.findActiveByIds(requestedIds)).map(
-        (exercise) => [exercise.id, exercise],
+        (exercise) => [exercise.id.toLowerCase(), exercise],
       ),
     );
 
@@ -182,9 +322,7 @@ export class WorkoutLoggingService {
         catalogById,
       );
       if (!catalogExercise) {
-        throw new UnprocessableEntityException(
-          'Referenced exercise is not in the active controlled catalog',
-        );
+        throwExerciseNotFoundOrInactive();
       }
 
       resolved.set(index, catalogExercise);
@@ -200,7 +338,7 @@ export class WorkoutLoggingService {
     const matches: Array<CatalogExercise | null> = [];
 
     if (exercise.exerciseId) {
-      matches.push(catalogById.get(exercise.exerciseId) ?? null);
+      matches.push(catalogById.get(exercise.exerciseId.toLowerCase()) ?? null);
     }
 
     if (exercise.exerciseCode) {
@@ -268,14 +406,32 @@ export class WorkoutLoggingService {
   private normalizeSupportedUnit(unit: string): string {
     try {
       const normalizedUnit = this.unitConversionService.normalizeUnit(unit);
-      this.unitConversionService.toKg(0, normalizedUnit);
+      if (
+        !this.unitConversionService.getSupportedUnits().includes(normalizedUnit)
+      ) {
+        throwUnsupportedUnit(
+          `Unsupported unit '${normalizedUnit}'. Supported units: ${this.unitConversionService.getSupportedUnits().join(', ')}`,
+        );
+      }
+
       return normalizedUnit;
     } catch (error: unknown) {
       if (error instanceof BadRequestException) {
-        throw error;
+        const response = error.getResponse();
+        if (
+          typeof response === 'object' &&
+          response !== null &&
+          'code' in response
+        ) {
+          throw error;
+        }
+
+        throwUnsupportedUnit(
+          typeof response === 'string' ? response : 'Unsupported weight unit',
+        );
       }
 
-      throw new BadRequestException('Unsupported weight unit');
+      throwUnsupportedUnit('Unsupported weight unit');
     }
   }
 
@@ -286,13 +442,13 @@ export class WorkoutLoggingService {
     setNumber: number,
   ): void {
     if (catalogExercise.exerciseType === 'WEIGHTED' && weightKg.lte(0)) {
-      throw new UnprocessableEntityException(
+      throwInvalidExerciseWeight(
         `Weighted exercise '${catalogExercise.name}' requires weight > 0 at exercises[${exerciseIndex}].sets setNumber ${setNumber}`,
       );
     }
 
     if (catalogExercise.exerciseType === 'BODYWEIGHT' && !weightKg.eq(0)) {
-      throw new UnprocessableEntityException(
+      throwInvalidExerciseWeight(
         `Bodyweight exercise '${catalogExercise.name}' requires weight = 0 at exercises[${exerciseIndex}].sets setNumber ${setNumber}`,
       );
     }

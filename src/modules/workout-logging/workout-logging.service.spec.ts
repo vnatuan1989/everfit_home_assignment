@@ -166,8 +166,9 @@ describe('WorkoutLoggingService', () => {
       ],
     };
 
-    const actualSession =
-      await workoutLoggingService.logWorkoutSession(inputWorkout);
+    const actualSession = (
+      await workoutLoggingService.logWorkoutSession(inputWorkout)
+    ).body;
 
     expect(prismaService.workoutSet.createMany).toHaveBeenCalledWith({
       data: [
@@ -273,22 +274,24 @@ describe('WorkoutLoggingService', () => {
       ],
     });
 
-    const actualSession = await workoutLoggingService.logWorkoutSession({
-      userId: USER_ID,
-      workoutDate: '2026-12-21T08:00:00.000Z',
-      exercises: [
-        {
-          exerciseId: BENCH_PRESS_ID,
-          position: 1,
-          sets: [{ reps: 8, weight: 100, unit: 'kg' }],
-        },
-        {
-          exerciseId: BENCH_PRESS_ID,
-          position: 2,
-          sets: [{ reps: 6, weight: 90, unit: 'kg' }],
-        },
-      ],
-    });
+    const actualSession = (
+      await workoutLoggingService.logWorkoutSession({
+        userId: USER_ID,
+        workoutDate: '2026-12-21T08:00:00.000Z',
+        exercises: [
+          {
+            exerciseId: BENCH_PRESS_ID,
+            position: 1,
+            sets: [{ reps: 8, weight: 100, unit: 'kg' }],
+          },
+          {
+            exerciseId: BENCH_PRESS_ID,
+            position: 2,
+            sets: [{ reps: 6, weight: 90, unit: 'kg' }],
+          },
+        ],
+      })
+    ).body;
 
     expect(prismaService.workoutExercise.create).toHaveBeenCalledTimes(2);
     expect(
@@ -419,5 +422,35 @@ describe('WorkoutLoggingService', () => {
         ],
       }),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('looks up uppercase exerciseId values case-insensitively', async () => {
+    exerciseCatalogService.findActiveByIds.mockResolvedValue([benchPress]);
+    mockSuccessfulWrite({
+      exerciseId: BENCH_PRESS_ID,
+      exerciseCode: 'BARBELL_BENCH_PRESS',
+      exerciseName: 'Barbell Bench Press',
+      exerciseType: 'WEIGHTED',
+      originalWeight: '80.0000',
+      originalUnit: 'kg',
+      weightKg: '80.0000',
+      reps: 5,
+    });
+
+    const actualResult = await workoutLoggingService.logWorkoutSession({
+      userId: USER_ID,
+      workoutDate: '2026-12-21T08:00:00.000Z',
+      exercises: [
+        {
+          exerciseId: BENCH_PRESS_ID.toUpperCase(),
+          sets: [{ reps: 5, weight: 80, unit: 'kg' }],
+        },
+      ],
+    });
+
+    expect(exerciseCatalogService.findActiveByIds).toHaveBeenCalledWith([
+      BENCH_PRESS_ID,
+    ]);
+    expect(actualResult.statusCode).toBe(201);
   });
 });

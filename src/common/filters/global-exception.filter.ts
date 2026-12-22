@@ -3,6 +3,7 @@ import {
   Catch,
   ExceptionFilter,
   HttpException,
+  Logger,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { ErrorDetailDto, ErrorResponseDto } from '../dto/error-response.dto';
@@ -15,6 +16,8 @@ import {
 const INTERNAL_ERROR_MESSAGE = 'Internal server error';
 const VALIDATION_ERROR_CODE = 'VALIDATION_ERROR';
 const INTERNAL_ERROR_CODE = 'INTERNAL_SERVER_ERROR';
+const SERVICE_UNAVAILABLE_CODE = 'SERVICE_UNAVAILABLE';
+const APPLICATION_ERROR_CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
 const HTTP_STATUS_BAD_REQUEST = 400;
 const HTTP_STATUS_UNAUTHORIZED = 401;
 const HTTP_STATUS_FORBIDDEN = 403;
@@ -27,6 +30,8 @@ const HTTP_STATUS_SERVICE_UNAVAILABLE = 503;
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(GlobalExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const http = host.switchToHttp();
     const request = http.getRequest<RequestWithId>();
@@ -40,6 +45,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     request.id = requestId;
     response.setHeader('X-Request-Id', requestId);
+
+    if (statusCode >= HTTP_STATUS_INTERNAL_SERVER_ERROR) {
+      this.logger.error(
+        `Unhandled error status=${statusCode} requestId=${requestId} path=${path}`,
+        exception instanceof Error ? exception.stack : undefined,
+      );
+    }
 
     const errorResponse = this.buildErrorResponse({
       exception,
@@ -70,11 +82,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const { exception, statusCode, requestId, timestamp, path } = params;
 
     if (statusCode >= HTTP_STATUS_INTERNAL_SERVER_ERROR) {
+      const errorCode =
+        statusCode === HTTP_STATUS_SERVICE_UNAVAILABLE
+          ? SERVICE_UNAVAILABLE_CODE
+          : INTERNAL_ERROR_CODE;
+
       return {
         statusCode,
         error: this.resolveHttpErrorName(statusCode),
-        code: INTERNAL_ERROR_CODE,
-        errorCode: INTERNAL_ERROR_CODE,
+        code: errorCode,
+        errorCode,
         message: INTERNAL_ERROR_MESSAGE,
         details: [],
         requestId,
@@ -149,7 +166,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
 
     return {
       error,
-      code: this.resolveClientErrorCode(statusCode),
+      code: this.resolveClientErrorCode(statusCode, responseBody.code),
       message,
       details,
     };
@@ -187,7 +204,17 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     return fieldName && fieldName.length > 0 ? fieldName : 'request';
   }
 
-  private resolveClientErrorCode(statusCode: number): string {
+  private resolveClientErrorCode(
+    statusCode: number,
+    customCode?: unknown,
+  ): string {
+    if (
+      typeof customCode === 'string' &&
+      APPLICATION_ERROR_CODE_PATTERN.test(customCode)
+    ) {
+      return customCode;
+    }
+
     if (statusCode === HTTP_STATUS_BAD_REQUEST) {
       return VALIDATION_ERROR_CODE;
     }
