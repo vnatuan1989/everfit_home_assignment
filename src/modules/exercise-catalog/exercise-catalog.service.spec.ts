@@ -114,6 +114,30 @@ describe('ExerciseCatalogService', () => {
     expect(prismaService.exercise.findMany).not.toHaveBeenCalled();
   });
 
+  it('loads every requested active id without maxPageLimit truncation', async () => {
+    const requestedIds = Array.from({ length: 3 }, (_, index) => {
+      const suffix = String(index + 1).padStart(12, '0');
+      return `a1b2c3d4-e5f6-4789-abcd-${suffix}`;
+    });
+    prismaService.exercise.findMany.mockResolvedValue([benchPressRecord]);
+
+    await exerciseCatalogService.findActiveByIds([
+      ...requestedIds,
+      requestedIds[0] ?? '',
+      'not-a-uuid',
+    ]);
+
+    expect(prismaService.exercise.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: { in: requestedIds },
+          isActive: true,
+        },
+        take: requestedIds.length,
+      }),
+    );
+  });
+
   it('looks up an active exercise by code', async () => {
     prismaService.exercise.findFirst.mockResolvedValue(benchPressRecord);
 

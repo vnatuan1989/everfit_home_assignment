@@ -5,6 +5,7 @@ import { HealthModule } from './health/health.module';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { ExerciseCatalogModule } from './modules/exercise-catalog/exercise-catalog.module';
 import { UnitConversionModule } from './modules/unit-conversion/unit-conversion.module';
+import { WorkoutLoggingModule } from './modules/workout-logging/workout-logging.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { UnitConversionModule } from './modules/unit-conversion/unit-conversion.
     HealthModule,
     UnitConversionModule,
     ExerciseCatalogModule,
+    WorkoutLoggingModule,
   ],
 })
 export class AppModule {}

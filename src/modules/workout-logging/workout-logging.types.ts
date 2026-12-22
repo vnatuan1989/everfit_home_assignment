@@ -1,0 +1,49 @@
+import { ExerciseType } from '../exercise-catalog/exercise-catalog.types';
+import { SOURCE_TYPES } from './workout-logging.constants';
+
+export type SourceType = (typeof SOURCE_TYPES)[number];
+
+export type LoggedWorkoutSet = {
+  id: string;
+  setNumber: number;
+  reps: number;
+  originalWeight: number;
+  originalUnit: string;
+  weightKg: number;
+};
+
+export type LoggedWorkoutExercise = {
+  id: string;
+  exerciseId: string;
+  exerciseCode: string;
+  exerciseName: string;
+  exerciseType: ExerciseType;
+  position: number;
+  sets: LoggedWorkoutSet[];
+};
+
+export type LoggedWorkoutSession = {
+  id: string;
+  userId: string;
+  workoutDate: string;
+  sourceType: SourceType;
+  createdAt: string;
+  exercises: LoggedWorkoutExercise[];
+  newPersonalRecords: [];
+  anomaliesFlagged: [];
+};
+
+export type ResolvedWorkoutExercise = {
+  exerciseId: string;
+  exerciseCode: string;
+  exerciseName: string;
+  exerciseType: ExerciseType;
+  position: number;
+  sets: Array<{
+    setNumber: number;
+    reps: number;
+    originalWeight: string;
+    originalUnit: string;
+    weightKg: string;
+  }>;
+};

@@ -1,0 +1,17 @@
+export const SOURCE_TYPES = ['MANUAL', 'AI_ASSISTED', 'IMPORTED'] as const;
+export const DEFAULT_SOURCE_TYPE = 'MANUAL';
+export const MAX_EXERCISES_PER_SESSION = 50;
+export const MAX_SETS_PER_EXERCISE = 50;
+export const MIN_REPS = 1;
+export const MAX_REPS = 1000;
+export const MIN_POSITION = 1;
+export const MAX_POSITION = 32767;
+export const MIN_SET_NUMBER = 1;
+export const MAX_SET_NUMBER = 32767;
+export const MIN_WEIGHT = 0;
+export const MAX_ORIGINAL_WEIGHT = 10000;
+export const MAX_WEIGHT_DECIMAL_PLACES = 4;
+export const MAX_UNIT_LENGTH = 20;
+export const MAX_EXERCISE_CODE_LENGTH = 50;
+export const MAX_EXERCISE_NAME_LENGTH = 150;
+export const DISPLAY_WEIGHT_DECIMAL_PLACES = 4;

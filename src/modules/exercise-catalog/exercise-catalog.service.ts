@@ -36,7 +36,7 @@ export class ExerciseCatalogService {
   ) {}
 
   async findActiveByIds(ids: string[]): Promise<CatalogExercise[]> {
-    const uniqueIds = [...new Set(ids.filter((id) => id.length > 0))];
+    const uniqueIds = [...new Set(ids.filter((id) => UUID_PATTERN.test(id)))];
     if (uniqueIds.length === 0) {
       return [];
     }
@@ -48,7 +48,7 @@ export class ExerciseCatalogService {
       },
       include: EXERCISE_INCLUDE,
       orderBy: { name: 'asc' },
-      take: this.appConfigService.maxPageLimit,
+      take: uniqueIds.length,
     });
 
     return exercises.map((exercise) => this.toCatalogExercise(exercise));
