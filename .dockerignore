@@ -1,0 +1,13 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+dist
+coverage
+ai_docs
+application_docs
+.cursor
+*.md
+npm-debug.log*

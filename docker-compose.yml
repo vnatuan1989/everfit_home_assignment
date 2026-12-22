@@ -1,0 +1,56 @@
+# Local development stack only.
+# Default Postgres credentials below are local-only placeholders.
+# Override POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB, and DATABASE_URL
+# through environment variables before using this stack anywhere except a
+# developer machine.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: everfit-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-everfit}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-everfit_workout}
+    ports:
+      - '127.0.0.1:${DB_PORT:-5432}:5432'
+    volumes:
+      - everfit_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U $${POSTGRES_USER:-everfit} -d $${POSTGRES_DB:-everfit_workout}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: everfit-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:${PORT:-3000}:3000'
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-everfit}:${POSTGRES_PASSWORD:-change_me_local_only}@postgres:5432/${POSTGRES_DB:-everfit_workout}?schema=public
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      BODY_LIMIT: ${BODY_LIMIT:-1mb}
+      MAX_EXERCISES_PER_SESSION: ${MAX_EXERCISES_PER_SESSION:-50}
+      MAX_SETS_PER_EXERCISE: ${MAX_SETS_PER_EXERCISE:-50}
+      DEFAULT_PAGE_LIMIT: ${DEFAULT_PAGE_LIMIT:-20}
+      MAX_PAGE_LIMIT: ${MAX_PAGE_LIMIT:-100}
+      RATE_LIMIT_TTL_MS: ${RATE_LIMIT_TTL_MS:-60000}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
+
+volumes:
+  everfit_pg_data:

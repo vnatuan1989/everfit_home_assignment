@@ -7,10 +7,10 @@
 
 | Order | Prompt ID | Phase | Title | Depends On | Status | Affected Files (Scope) | Security Gate | Git Commit |
 |---:|---|---|---|---|---|---|---|---|
-| 0 | `P00` | Setup | Create `.cursor/rules/*.mdc` & `ai_docs/prompts/` | Phase 0 approved | `READY` | `.cursor/rules/*.mdc`, `ai_docs/prompts/*` | N/A (docs/rules) | DONE |
-| 1 | `P01` | Phase 1 | NestJS bootstrap, TS strict, ESLint naming rules, env validation | `P00` | `REVIEW` | `package.json`, `package-lock.json`, `tsconfig*.json`, `eslint.config.mjs`, `.prettierrc`, `nest-cli.json`, `.gitignore` (merge), `.env.example`, `src/main.ts`, `src/app.module.ts`, `src/config/*` | DONE | Security Gate: Passed |
-| 2 | `P02` | Phase 1 | Docker Compose (PG16), Dockerfile, PrismaService, Pino, ExceptionFilter, Helmet/CORS/ValidationPipe, `/health`, Swagger | `P01` | `TODO` | `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `prisma/schema.prisma` (stub), `src/infrastructure/prisma/*`, `src/common/*`, `src/health/*`, `src/main.ts`, `src/app.module.ts`, `test/health.e2e-spec.ts` | Pending | — |
-| 3 | `P03` | Phase 2 | Full Prisma schema (10 tables, `snake_case` DB) + Custom SQL migration (composite FKs, CHECKs, partial UK, `pg_trgm` GIN) | `P02` | `TODO` | `prisma/schema.prisma`, `prisma/migrations/*` | Pending | — |
+| 0 | `P00` | Setup | Create `.cursor/rules/*.mdc` & `ai_docs/prompts/` | Phase 0 approved | `DONE` | `.cursor/rules/*.mdc`, `ai_docs/prompts/*` | N/A (docs/rules) | `54fbed9` |
+| 1 | `P01` | Phase 1 | NestJS bootstrap, TS strict, ESLint naming rules, env validation | `P00` | `DONE` | `package.json`, `package-lock.json`, `tsconfig*.json`, `eslint.config.mjs`, `.prettierrc`, `nest-cli.json`, `.gitignore` (merge), `.env.example`, `src/main.ts`, `src/app.module.ts`, `src/config/*` | Passed | `887f453` |
+| 2 | `P02` | Phase 1 | Docker Compose (PG16), Dockerfile, PrismaService, Pino, ExceptionFilter, Helmet/CORS/ValidationPipe, `/health`, Swagger | `P01` | `DONE` | `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `prisma/schema.prisma` (stub), `src/infrastructure/prisma/*`, `src/common/*`, `src/health/*`, `src/main.ts`, `src/app.module.ts`, `src/config/app-config.module.ts` (EOF newline), `tsconfig.json` (`test/**/*.ts`), `test/health.e2e-spec.ts` | Static passed; Docker/E2E pending (remote) | — |
+| 3 | `P03` | Phase 2 | Full Prisma schema (10 tables, `snake_case` DB) + Custom SQL migration (composite FKs, CHECKs, partial UK, `pg_trgm` GIN) | `P02` | `READY` | `prisma/schema.prisma`, `prisma/migrations/*` | Pending | — |
 | 4 | `P04` | Phase 2 | Idempotent seed script + `UnitConversionModule` (Strategy/Registry: `kg`, `lb`, extensible) + UTC date utils + unit tests | `P03` | `TODO` | `prisma/seed.ts`, `src/modules/unit-conversion/*`, `src/modules/exercise-catalog/*`, `src/common/utils/*` | Pending | — |
 | 5 | `P05` | Phase 3 | `WorkoutLoggingModule`: DTOs, bounds, catalog lookup, atomic bulk write (`original_weight`, `original_unit`, `weight_kg`) | `P04` | `TODO` | `src/modules/workout-logging/*`, `test/workout-logging.e2e-spec.ts` | Pending | — |
 | 6 | `P06` | Phase 3 | Idempotency keys (SHA-256 hash, race-safe `ON CONFLICT`, 409 mismatch) + rollback & concurrency tests | `P05` | `TODO` | `src/modules/workout-logging/*`, `test/idempotency.e2e-spec.ts` | Pending | — |
@@ -25,5 +25,6 @@
 
 | Date (UTC+7) | Prompt ID | Outcome | Reviewer Notes / Issues Caught & Fixed | Next Action |
 |---|---|---|---|---|
-| 2026-12-21 | `P00` | Pending creation | Rules & prompt tracker designed; ready to commit to repo | Run `P01` |
-| 2026-12-21 | `P01` | Verification passed; awaiting review | NestJS 11 + TS 5.9 chosen so Jest, ESLint naming rules, and TypeScript 5.x stay compatible with Node 22. Env validation fails fast. | Human review of `P01` |
+| 2026-12-21 | `P00` | Done | Rules & prompt tracker committed in baseline (`54fbed9`) | Run `P01` |
+| 2026-12-21 | `P01` | Done | NestJS 11 + TS 5.9, strict TS, ESLint naming rules, fail-fast env validation passed; `@Global()` confirmed on `AppConfigModule` (`887f453`) | Run `P02` |
+| 2026-12-22 | `P02` | Done (static pass; runtime pending) | `@Global()` and `docker-compose.yml` indentation confirmed. Approved minor expansion: `src/config/app-config.module.ts`, `tsconfig.json`. `dist/main.js` verified. 4 `npm audit` High advisories traced to CLI-only `@prisma/config` (`deepmerge-ts`, `effect`); did not run `--force`. Deferred to later fix/P10: server-side logging for status 500+, deduping `code`/`errorCode` (`503` code), Express 5 body-parser error handling. Docker/E2E/Swagger CSP check pending until Postgres/Docker available. | Commit `P02`, then run `P03` |
