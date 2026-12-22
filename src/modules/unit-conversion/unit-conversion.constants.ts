@@ -1,0 +1,3 @@
+export const WEIGHT_KG_DECIMAL_PLACES = 4;
+export const LB_TO_KG_FACTOR = '0.45359237';
+export const MAX_DISPLAY_DECIMAL_PLACES = 8;
