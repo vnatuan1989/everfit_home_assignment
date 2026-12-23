@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { PersonalRecordCandidate } from './personal-records.types';
 
 type TransactionClient = Prisma.TransactionClient;
+type DatabaseClient = PrismaService | TransactionClient;
 
 type UpsertedPersonalRecordRow = {
   exerciseId: string;
@@ -14,6 +16,8 @@ type UpsertedPersonalRecordRow = {
 
 @Injectable()
 export class PersonalRecordsRepository {
+  constructor(private readonly prismaService: PrismaService) {}
+
   async upsertIfBetter(
     tx: TransactionClient,
     userId: string,
@@ -113,4 +117,252 @@ export class PersonalRecordsRepository {
       },
     });
   }
+
+  async findActiveSnapshots(params: { userId: string; exerciseId?: string }) {
+    return this.prismaService.personalRecord.findMany({
+      where: {
+        userId: params.userId,
+        isActive: true,
+        ...(params.exerciseId ? { exerciseId: params.exerciseId } : {}),
+      },
+      include: {
+        exercise: true,
+      },
+      orderBy: [{ exerciseId: 'asc' }, { metricType: 'asc' }],
+    });
+  }
+
+  async findHistory(params: {
+    userId: string;
+    exerciseId: string;
+    metricType?: string;
+    includeInvalidated: boolean;
+    take: number;
+  }) {
+    return this.prismaService.personalRecordHistory.findMany({
+      where: {
+        userId: params.userId,
+        exerciseId: params.exerciseId,
+        ...(params.metricType ? { metricType: params.metricType } : {}),
+        ...(params.includeInvalidated ? {} : { invalidatedAt: null }),
+      },
+      orderBy: [{ achievedAt: 'desc' }, { id: 'desc' }],
+      take: params.take,
+    });
+  }
+
+  async findExerciseById(exerciseId: string) {
+    return this.prismaService.exercise.findUnique({
+      where: { id: exerciseId },
+    });
+  }
+
+  async findActiveSessionsForExercise(
+    params: {
+      userId: string;
+      exerciseId: string;
+      fromDate?: ParsedSessionDateBound;
+      toDate?: ParsedSessionDateBound;
+    },
+    db: DatabaseClient = this.prismaService,
+  ) {
+    return db.workoutSession.findMany({
+      where: {
+        userId: params.userId,
+        deletedAt: null,
+        workoutExercises: {
+          some: { exerciseId: params.exerciseId },
+        },
+        ...(params.fromDate || params.toDate
+          ? {
+              workoutDate: {
+                ...(params.fromDate
+                  ? { gte: params.fromDate.queryInstant }
+                  : {}),
+                ...(params.toDate
+                  ? params.toDate.isDateOnly
+                    ? { lt: params.toDate.queryInstant }
+                    : { lte: params.toDate.queryInstant }
+                  : {}),
+              },
+            }
+          : {}),
+      },
+      include: {
+        workoutExercises: {
+          where: { exerciseId: params.exerciseId },
+          include: { workoutSets: true },
+        },
+      },
+      orderBy: [{ workoutDate: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  async lockSessionForUpdate(
+    tx: TransactionClient,
+    sessionId: string,
+  ): Promise<LockedWorkoutSessionRow | null> {
+    const rows = await tx.$queryRaw<LockedWorkoutSessionRow[]>`
+      SELECT
+        id,
+        user_id AS "userId",
+        deleted_at AS "deletedAt"
+      FROM workout_sessions
+      WHERE id = ${sessionId}::uuid
+      FOR UPDATE
+    `;
+
+    return rows[0] ?? null;
+  }
+
+  async findSessionExerciseIds(
+    tx: TransactionClient,
+    sessionId: string,
+  ): Promise<string[]> {
+    const exercises = await tx.workoutExercise.findMany({
+      where: { workoutSessionId: sessionId },
+      select: { exerciseId: true },
+    });
+
+    return [
+      ...new Set(exercises.map((exercise) => exercise.exerciseId)),
+    ].sort();
+  }
+
+  async lockPersonalRecordsForUpdate(
+    tx: TransactionClient,
+    userId: string,
+    exerciseIds: string[],
+  ): Promise<LockedPersonalRecordRow[]> {
+    if (exerciseIds.length === 0) {
+      return [];
+    }
+
+    const exerciseIdSql = Prisma.join(
+      exerciseIds.map((exerciseId) => Prisma.sql`${exerciseId}::uuid`),
+    );
+
+    return tx.$queryRaw<LockedPersonalRecordRow[]>`
+      SELECT
+        id,
+        exercise_id AS "exerciseId",
+        metric_type AS "metricType",
+        source_session_id AS "sourceSessionId",
+        is_active AS "isActive"
+      FROM personal_records
+      WHERE user_id = ${userId}::uuid
+        AND exercise_id IN (${exerciseIdSql})
+      ORDER BY exercise_id ASC, metric_type ASC
+      FOR UPDATE
+    `;
+  }
+
+  async invalidateHistoryForSession(
+    tx: TransactionClient,
+    userId: string,
+    sessionId: string,
+    invalidatedAt: Date,
+    invalidationReason: string,
+  ): Promise<void> {
+    await tx.personalRecordHistory.updateMany({
+      where: {
+        userId,
+        sourceSessionId: sessionId,
+        invalidatedAt: null,
+      },
+      data: {
+        invalidatedAt,
+        invalidationReason,
+      },
+    });
+  }
+
+  async replaceSnapshot(
+    tx: TransactionClient,
+    userId: string,
+    candidate: PersonalRecordCandidate,
+  ): Promise<void> {
+    await tx.personalRecord.update({
+      where: {
+        userId_exerciseId_metricType: {
+          userId,
+          exerciseId: candidate.exerciseId,
+          metricType: candidate.metricType,
+        },
+      },
+      data: {
+        bestValue: candidate.value,
+        unit: candidate.unit,
+        sourceSessionId: candidate.sourceSessionId,
+        sourceSetId: candidate.sourceSetId,
+        achievedAt: candidate.achievedAt,
+        isActive: true,
+        invalidatedAt: null,
+        invalidationReason: null,
+        updatedAt: new Date(),
+      },
+    });
+  }
+
+  async softDeleteSession(
+    tx: TransactionClient,
+    sessionId: string,
+    deletedAt: Date,
+    deletedBy: string | null,
+    deletionReason: string | null,
+  ): Promise<void> {
+    await tx.workoutSession.update({
+      where: { id: sessionId },
+      data: {
+        deletedAt,
+        deletedBy,
+        deletionReason,
+        updatedAt: deletedAt,
+      },
+    });
+  }
+
+  async invalidateSnapshot(
+    tx: TransactionClient,
+    userId: string,
+    exerciseId: string,
+    metricType: string,
+    invalidatedAt: Date,
+    invalidationReason: string,
+  ): Promise<void> {
+    await tx.personalRecord.update({
+      where: {
+        userId_exerciseId_metricType: {
+          userId,
+          exerciseId,
+          metricType,
+        },
+      },
+      data: {
+        isActive: false,
+        invalidatedAt,
+        invalidationReason,
+        updatedAt: invalidatedAt,
+      },
+    });
+  }
 }
+
+type ParsedSessionDateBound = {
+  queryInstant: Date;
+  isDateOnly: boolean;
+};
+
+type LockedWorkoutSessionRow = {
+  id: string;
+  userId: string;
+  deletedAt: Date | null;
+};
+
+type LockedPersonalRecordRow = {
+  id: string;
+  exerciseId: string;
+  metricType: string;
+  sourceSessionId: string;
+  isActive: boolean;
+};

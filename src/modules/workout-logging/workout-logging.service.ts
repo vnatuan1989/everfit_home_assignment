@@ -19,6 +19,7 @@ import {
   hashesEqual,
 } from './canonical-request-hash';
 import { CreateWorkoutDto } from './create-workout.dto';
+import { DeleteWorkoutDto } from './delete-workout.dto';
 import { CreateWorkoutExerciseDto } from './create-workout-exercise.dto';
 import { CreateWorkoutSetDto } from './create-workout-set.dto';
 import { normalizeIdempotencyKey } from './idempotency-key.util';
@@ -29,6 +30,7 @@ import {
   throwIdempotencyPayloadMismatch,
   throwInvalidExerciseWeight,
   throwUnsupportedUnit,
+  throwWorkoutSessionNotFound,
 } from './workout-logging.errors';
 import { toWorkoutSessionResponse } from './workout-logging.mapper';
 import {
@@ -36,6 +38,7 @@ import {
   ResolvedWorkoutExercise,
   WorkoutWriteResult,
 } from './workout-logging.types';
+import { SoftDeleteWorkoutResponse } from '../personal-records/personal-records.types';
 
 const SESSION_INCLUDE = {
   workoutExercises: {
@@ -57,6 +60,53 @@ export class WorkoutLoggingService {
     private readonly appConfigService: AppConfigService,
     private readonly personalRecordsService: PersonalRecordsService,
   ) {}
+
+  async softDeleteWorkoutSession(
+    sessionId: string,
+    input: DeleteWorkoutDto = {},
+  ): Promise<SoftDeleteWorkoutResponse> {
+    return this.prismaService.$transaction(async (tx) => {
+      const lockedSession =
+        await this.personalRecordsService.lockSessionForSoftDelete(
+          tx,
+          sessionId,
+        );
+
+      if (!lockedSession || lockedSession.deletedAt) {
+        throwWorkoutSessionNotFound();
+      }
+
+      const normalizedSessionId = lockedSession.id.toLowerCase();
+      const exerciseIds = [
+        ...(await this.personalRecordsService.findSessionExerciseIds(
+          tx,
+          normalizedSessionId,
+        )),
+      ].sort();
+      const deletedAt = new Date();
+
+      await this.personalRecordsService.softDeleteSession(tx, {
+        sessionId: normalizedSessionId,
+        deletedAt,
+        deletedBy: input.deletedBy ?? null,
+        deletionReason: input.deletionReason ?? null,
+      });
+
+      const recomputedPersonalRecords =
+        await this.personalRecordsService.rebuildPrsAfterSessionDelete(tx, {
+          userId: lockedSession.userId,
+          sessionId: normalizedSessionId,
+          exerciseIds,
+          invalidatedAt: deletedAt,
+        });
+
+      return {
+        id: normalizedSessionId,
+        deletedAt: deletedAt.toISOString(),
+        recomputedPersonalRecords,
+      };
+    });
+  }
 
   async logWorkoutSession(
     input: CreateWorkoutDto,

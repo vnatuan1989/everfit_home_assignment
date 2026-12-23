@@ -1,9 +1,11 @@
 import Decimal from 'decimal.js';
 import {
+  calculateBestCandidateForMetric,
   calculateEstimatedOneRepMax,
   calculateSessionPersonalRecordCandidates,
   calculateSetVolume,
   isBetterPersonalRecord,
+  selectBestPersonalRecordCandidate,
 } from './personal-record-calculator';
 import {
   METRIC_ESTIMATED_1RM,
@@ -161,6 +163,129 @@ describe('personal-record-calculator', () => {
         exercises: [],
       }),
     ).toEqual([]);
+  });
+
+  it('selects rebuild candidates with value, achievedAt, and source UUID tie-break', () => {
+    const laterHigher = buildCandidate({
+      value: '110.0000',
+      achievedAt: new Date('2026-12-22T01:00:00.000Z'),
+      sourceSetId: SET_HIGH_ID,
+    });
+    const earlierLower = buildCandidate({
+      value: '100.0000',
+      achievedAt: WORKOUT_DATE,
+      sourceSetId: SET_LOW_ID,
+    });
+    const tiedEarlier = buildCandidate({
+      value: '110.0000',
+      achievedAt: WORKOUT_DATE,
+      sourceSetId: SET_LOW_ID,
+    });
+    const tiedLater = buildCandidate({
+      value: '110.0000',
+      achievedAt: new Date('2026-12-22T01:00:00.000Z'),
+      sourceSetId: SET_HIGH_ID,
+    });
+
+    expect(
+      selectBestPersonalRecordCandidate([earlierLower, laterHigher])?.value,
+    ).toBe('110.0000');
+    expect(
+      selectBestPersonalRecordCandidate([tiedLater, tiedEarlier])?.sourceSetId,
+    ).toBe(SET_LOW_ID);
+  });
+
+  it('rebuilds WEIGHTED and BODYWEIGHT metrics across remaining sessions', () => {
+    const firstSession = {
+      userId: USER_ID,
+      sessionId: SESSION_ID,
+      workoutDate: WORKOUT_DATE,
+      exercises: [
+        {
+          exerciseId: BENCH_ID,
+          exerciseType: 'WEIGHTED' as const,
+          sets: [{ setId: SET_LOW_ID, reps: 10, weightKg: '100.0000' }],
+        },
+      ],
+    };
+    const secondSession = {
+      userId: USER_ID,
+      sessionId: '8a7b6c5d-4e3f-4210-9876-fedcba654321',
+      workoutDate: new Date('2026-12-22T01:00:00.000Z'),
+      exercises: [
+        {
+          exerciseId: BENCH_ID,
+          exerciseType: 'WEIGHTED' as const,
+          sets: [{ setId: SET_HIGH_ID, reps: 5, weightKg: '90.0000' }],
+        },
+      ],
+    };
+
+    expect(
+      calculateBestCandidateForMetric(
+        [firstSession, secondSession],
+        BENCH_ID,
+        METRIC_MAX_WEIGHT,
+      )?.value,
+    ).toBe('100.0000');
+    expect(
+      calculateBestCandidateForMetric(
+        [firstSession, secondSession],
+        BENCH_ID,
+        METRIC_MAX_SET_VOLUME,
+      )?.value,
+    ).toBe('1000.0000');
+    expect(
+      calculateBestCandidateForMetric(
+        [firstSession, secondSession],
+        BENCH_ID,
+        METRIC_ESTIMATED_1RM,
+      )?.sourceSessionId,
+    ).toBe(SESSION_ID);
+
+    const bodyweightSessions = [
+      {
+        userId: USER_ID,
+        sessionId: SESSION_ID,
+        workoutDate: WORKOUT_DATE,
+        exercises: [
+          {
+            exerciseId: PUSH_UP_ID,
+            exerciseType: 'BODYWEIGHT' as const,
+            sets: [
+              { setId: SET_LOW_ID, reps: 12, weightKg: '0.0000' },
+              { setId: SET_HIGH_ID, reps: 8, weightKg: '0.0000' },
+            ],
+          },
+          {
+            exerciseId: PUSH_UP_ID,
+            exerciseType: 'BODYWEIGHT' as const,
+            sets: [
+              {
+                setId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee3',
+                reps: 10,
+                weightKg: '0.0000',
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    expect(
+      calculateBestCandidateForMetric(
+        bodyweightSessions,
+        PUSH_UP_ID,
+        METRIC_MAX_REPS,
+      )?.value,
+    ).toBe('12.0000');
+    expect(
+      calculateBestCandidateForMetric(
+        bodyweightSessions,
+        PUSH_UP_ID,
+        METRIC_MAX_SESSION_REPS,
+      )?.value,
+    ).toBe('30.0000');
   });
 
   it('computes set volume with decimal.js precision', () => {

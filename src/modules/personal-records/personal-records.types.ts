@@ -5,7 +5,7 @@ export type PrMetricType = (typeof PR_METRIC_TYPES)[number];
 
 export type PrStorageUnit = 'KG' | 'KG_REPS' | 'REPS';
 
-export type PrApiUnit = 'kg' | 'kg_reps' | 'reps';
+export type PrApiUnit = 'kg' | 'lb' | 'kg_reps' | 'lb_reps' | 'reps';
 
 export type SessionPrSetInput = {
   setId: string;
@@ -50,4 +50,38 @@ export type PersistedPersonalRecord = {
   bestValue: { toString(): string };
   unit: string;
   achievedAt: Date;
+};
+
+export type ParsedPeriodBound = {
+  queryInstant: Date;
+  inclusiveInstant: Date;
+  isDateOnly: boolean;
+  responseInstant: Date;
+};
+
+export type PeriodBestMetricValue = {
+  value: number;
+  achievedAt: string;
+  sourceSessionId: string;
+};
+
+export type PeriodBestComparisonMetric = {
+  current: PeriodBestMetricValue | null;
+  previous: PeriodBestMetricValue | null;
+  delta: number | null;
+  deltaPercent: number | null;
+  isAllTimePR: boolean;
+};
+
+export type RecomputedPersonalRecord = {
+  exerciseId: string;
+  metricType: PrMetricType;
+  status: 'RECOMPUTED' | 'INVALIDATED';
+  newBestValueKg: number | null;
+};
+
+export type SoftDeleteWorkoutResponse = {
+  id: string;
+  deletedAt: string;
+  recomputedPersonalRecords: RecomputedPersonalRecord[];
 };

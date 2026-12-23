@@ -72,6 +72,42 @@ export function calculateSetVolume(weightKg: Decimal, reps: number): Decimal {
     .toDecimalPlaces(PR_VALUE_DECIMAL_PLACES, Decimal.ROUND_HALF_UP);
 }
 
+export function calculateBestCandidateForMetric(
+  sessions: SessionPrEvaluationInput[],
+  exerciseId: string,
+  metricType: PrMetricType,
+): PersonalRecordCandidate | null {
+  const candidates: PersonalRecordCandidate[] = [];
+
+  for (const session of sessions) {
+    const sessionCandidates = calculateSessionPersonalRecordCandidates(session);
+    for (const candidate of sessionCandidates) {
+      if (
+        candidate.exerciseId === exerciseId &&
+        candidate.metricType === metricType
+      ) {
+        candidates.push(candidate);
+      }
+    }
+  }
+
+  return selectBestPersonalRecordCandidate(candidates);
+}
+
+export function selectBestPersonalRecordCandidate(
+  candidates: PersonalRecordCandidate[],
+): PersonalRecordCandidate | null {
+  let best: PersonalRecordCandidate | null = null;
+
+  for (const candidate of candidates) {
+    if (!best || isBetterPersonalRecord(candidate, best)) {
+      best = candidate;
+    }
+  }
+
+  return best;
+}
+
 export function isBetterPersonalRecord(
   candidate: PersonalRecordCandidate,
   current: PersonalRecordCandidate,

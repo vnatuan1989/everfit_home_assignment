@@ -1,9 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Headers,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Res,
 } from '@nestjs/common';
@@ -12,12 +14,16 @@ import {
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiHeader,
+  ApiNotFoundResponse,
+  ApiOkResponse,
   ApiOperation,
   ApiTags,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import { Response } from 'express';
 import { CreateWorkoutDto } from './create-workout.dto';
+import { DeleteWorkoutDto } from './delete-workout.dto';
+import { WorkoutSessionParamDto } from './workout-session-param.dto';
 import { IDEMPOTENCY_REPLAY_HEADER } from './workout-logging.constants';
 import { WorkoutLoggingService } from './workout-logging.service';
 import { WorkoutSessionResponseDto } from './workout-session-response.dto';
@@ -64,5 +70,28 @@ export class WorkoutLoggingController {
     }
 
     return result.body;
+  }
+
+  @Delete(':sessionId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Soft-delete a workout session and rebuild affected personal records',
+  })
+  @ApiOkResponse({
+    description: 'Session soft-deleted and affected PRs recomputed',
+  })
+  @ApiBadRequestResponse({ description: 'Validation failed' })
+  @ApiNotFoundResponse({
+    description: 'Session does not exist or is already soft-deleted',
+  })
+  async deleteWorkout(
+    @Param() params: WorkoutSessionParamDto,
+    @Body() deleteWorkoutDto: DeleteWorkoutDto,
+  ) {
+    return this.workoutLoggingService.softDeleteWorkoutSession(
+      params.sessionId,
+      deleteWorkoutDto ?? {},
+    );
   }
 }
