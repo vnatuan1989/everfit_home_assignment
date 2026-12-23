@@ -1,4 +1,5 @@
 import { ExerciseType } from '../exercise-catalog/exercise-catalog.types';
+import { NewPersonalRecordResponse } from '../personal-records/personal-records.types';
 import { SOURCE_TYPES } from './workout-logging.constants';
 
 export type SourceType = (typeof SOURCE_TYPES)[number];
@@ -29,7 +30,7 @@ export type LoggedWorkoutSession = {
   sourceType: SourceType;
   createdAt: string;
   exercises: LoggedWorkoutExercise[];
-  newPersonalRecords: [];
+  newPersonalRecords: NewPersonalRecordResponse[];
   anomaliesFlagged: [];
 };
 

@@ -7,8 +7,12 @@ import {
 } from '../../common/utils/utc-date.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { CatalogExercise } from '../exercise-catalog/exercise-catalog.types';
+import {
+  CatalogExercise,
+  ExerciseType,
+} from '../exercise-catalog/exercise-catalog.types';
 import { ExerciseCatalogService } from '../exercise-catalog/exercise-catalog.service';
+import { PersonalRecordsService } from '../personal-records/personal-records.service';
 import { UnitConversionService } from '../unit-conversion/unit-conversion.service';
 import {
   hashCanonicalWorkoutRequest,
@@ -51,6 +55,7 @@ export class WorkoutLoggingService {
     private readonly exerciseCatalogService: ExerciseCatalogService,
     private readonly unitConversionService: UnitConversionService,
     private readonly appConfigService: AppConfigService,
+    private readonly personalRecordsService: PersonalRecordsService,
   ) {}
 
   async logWorkoutSession(
@@ -63,13 +68,13 @@ export class WorkoutLoggingService {
     const idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
 
     if (!idempotencyKey) {
-      const createdSession = await this.prismaService.$transaction((tx) =>
+      const responseBody = await this.prismaService.$transaction((tx) =>
         this.persistWorkoutSession(tx, input, workoutDate, resolvedExercises),
       );
 
       return {
         statusCode: 201,
-        body: toWorkoutSessionResponse(createdSession),
+        body: responseBody,
         isReplay: false,
       };
     }
@@ -108,19 +113,18 @@ export class WorkoutLoggingService {
 
       const insertedId = insertedRows[0]?.id;
       if (insertedId) {
-        const createdSession = await this.persistWorkoutSession(
+        const responseBody = await this.persistWorkoutSession(
           tx,
           input,
           workoutDate,
           resolvedExercises,
         );
-        const responseBody = toWorkoutSessionResponse(createdSession);
 
         await tx.idempotencyKey.update({
           where: { id: insertedId },
           data: {
             status: 'COMPLETED',
-            resourceId: createdSession.id,
+            resourceId: responseBody.id,
             responseStatus: 201,
             responseBody: JSON.parse(
               JSON.stringify(responseBody),
@@ -149,7 +153,7 @@ export class WorkoutLoggingService {
     input: CreateWorkoutDto,
     workoutDate: Date,
     resolvedExercises: ResolvedWorkoutExercise[],
-  ) {
+  ): Promise<LoggedWorkoutSession> {
     const session = await tx.workoutSession.create({
       data: {
         userId: input.userId,
@@ -182,10 +186,27 @@ export class WorkoutLoggingService {
       });
     }
 
-    return tx.workoutSession.findUniqueOrThrow({
+    const createdSession = await tx.workoutSession.findUniqueOrThrow({
       where: { id: session.id },
       include: SESSION_INCLUDE,
     });
+    const newPersonalRecords =
+      await this.personalRecordsService.evaluateAndPersistSessionPrs(tx, {
+        userId: input.userId,
+        sessionId: createdSession.id,
+        workoutDate: createdSession.workoutDate,
+        exercises: createdSession.workoutExercises.map((exercise) => ({
+          exerciseId: exercise.exerciseId,
+          exerciseType: toExerciseTypeSnapshot(exercise.exerciseTypeSnapshot),
+          sets: exercise.workoutSets.map((set) => ({
+            setId: set.id,
+            reps: set.reps,
+            weightKg: set.weightKg.toFixed(4),
+          })),
+        })),
+      });
+
+    return toWorkoutSessionResponse(createdSession, newPersonalRecords);
   }
 
   private async replayOrRejectIdempotentRequest(
@@ -489,4 +510,8 @@ export class WorkoutLoggingService {
       );
     }
   }
+}
+
+function toExerciseTypeSnapshot(value: string): ExerciseType {
+  return value === 'BODYWEIGHT' ? 'BODYWEIGHT' : 'WEIGHTED';
 }

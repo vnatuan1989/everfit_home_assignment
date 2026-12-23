@@ -114,7 +114,7 @@ describe('POST /api/v1/workouts (e2e)', () => {
     expect(body.userId).toBe(TEST_USER_ID);
     expect(body.workoutDate).toBe('2026-12-21T01:00:00.000Z');
     expect(body.exercises).toHaveLength(2);
-    expect(body.newPersonalRecords).toEqual([]);
+    expect(body.newPersonalRecords.length).toBeGreaterThan(0);
     expect(body.anomaliesFlagged).toEqual([]);
 
     const persistedSets = await prismaService.workoutSet.findMany({
@@ -304,6 +304,12 @@ describe('POST /api/v1/workouts (e2e)', () => {
 
 async function cleanupTestRows(prismaService: PrismaService): Promise<void> {
   await prismaService.idempotencyKey.deleteMany({
+    where: { userId: TEST_USER_ID },
+  });
+  await prismaService.personalRecordHistory.deleteMany({
+    where: { userId: TEST_USER_ID },
+  });
+  await prismaService.personalRecord.deleteMany({
     where: { userId: TEST_USER_ID },
   });
 

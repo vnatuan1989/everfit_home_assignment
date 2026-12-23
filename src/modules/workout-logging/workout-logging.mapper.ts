@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { ExerciseType } from '../exercise-catalog/exercise-catalog.types';
+import { NewPersonalRecordResponse } from '../personal-records/personal-records.types';
 import {
   LoggedWorkoutExercise,
   LoggedWorkoutSession,
@@ -20,6 +21,7 @@ type SessionWithExercises = Prisma.WorkoutSessionGetPayload<{
 
 export function toWorkoutSessionResponse(
   session: SessionWithExercises,
+  newPersonalRecords: NewPersonalRecordResponse[] = [],
 ): LoggedWorkoutSession {
   const exercises = [...session.workoutExercises]
     .sort((left, right) => left.position - right.position)
@@ -32,7 +34,7 @@ export function toWorkoutSessionResponse(
     sourceType: toSourceType(session.sourceType),
     createdAt: session.createdAt.toISOString(),
     exercises,
-    newPersonalRecords: [],
+    newPersonalRecords,
     anomaliesFlagged: [],
   };
 }

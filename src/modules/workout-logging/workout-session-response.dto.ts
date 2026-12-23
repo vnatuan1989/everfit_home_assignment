@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { NewPersonalRecordResponse } from '../personal-records/personal-records.types';
 import {
   LoggedWorkoutExercise,
   LoggedWorkoutSession,
@@ -69,7 +70,7 @@ export class WorkoutSessionResponseDto implements LoggedWorkoutSession {
   exercises!: LoggedWorkoutExerciseDto[];
 
   @ApiProperty({ type: 'array', items: { type: 'object' } })
-  newPersonalRecords!: [];
+  newPersonalRecords!: NewPersonalRecordResponse[];
 
   @ApiProperty({ type: 'array', items: { type: 'object' } })
   anomaliesFlagged!: [];

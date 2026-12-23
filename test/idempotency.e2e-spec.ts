@@ -292,6 +292,12 @@ async function cleanupUserRows(
   await prismaService.idempotencyKey.deleteMany({
     where: { userId },
   });
+  await prismaService.personalRecordHistory.deleteMany({
+    where: { userId },
+  });
+  await prismaService.personalRecord.deleteMany({
+    where: { userId },
+  });
 
   const sessions = await prismaService.workoutSession.findMany({
     where: { userId },

@@ -11,6 +11,7 @@ import { KgStrategy } from '../unit-conversion/kg.strategy';
 import { LbStrategy } from '../unit-conversion/lb.strategy';
 import { UnitConversionRegistry } from '../unit-conversion/unit-conversion.registry';
 import { UnitConversionService } from '../unit-conversion/unit-conversion.service';
+import { PersonalRecordsService } from '../personal-records/personal-records.service';
 import { CreateWorkoutDto } from './create-workout.dto';
 import { WorkoutLoggingService } from './workout-logging.service';
 
@@ -84,11 +85,16 @@ describe('WorkoutLoggingService', () => {
       maxSetsPerExercise: 50,
     } as AppConfigService;
 
+    const personalRecordsService = {
+      evaluateAndPersistSessionPrs: jest.fn().mockResolvedValue([]),
+    } as unknown as PersonalRecordsService;
+
     workoutLoggingService = new WorkoutLoggingService(
       prismaService as unknown as PrismaService,
       exerciseCatalogService as unknown as ExerciseCatalogService,
       unitConversionService,
       appConfigService,
+      personalRecordsService,
     );
   });
 
