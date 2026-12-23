@@ -169,6 +169,51 @@ describe('GlobalExceptionFilter', () => {
     loggerError.mockRestore();
   });
 
+  it('maps 429 throttling errors to RATE_LIMIT_EXCEEDED without leaking internals', () => {
+    const { host, status, json } = createHost({
+      url: '/api/v1/workouts',
+      requestId: 'req-safe-429',
+    });
+
+    filter.catch(
+      new HttpException('ThrottlerException: Too Many Requests', 429),
+      host,
+    );
+
+    expect(status).toHaveBeenCalledWith(HttpStatus.TOO_MANY_REQUESTS);
+    const responseBody = json.mock.calls[0]?.[0] as JsonBody;
+    expect(responseBody.statusCode).toBe(429);
+    expect(responseBody.code).toBe('RATE_LIMIT_EXCEEDED');
+    expect(responseBody.errorCode).toBe('RATE_LIMIT_EXCEEDED');
+    expect(responseBody.message).toBe('Too Many Requests');
+    expect(JSON.stringify(responseBody)).not.toContain('ThrottlerException');
+    expect(JSON.stringify(responseBody)).not.toContain('stack');
+  });
+
+  it('maps oversized JSON bodies to 413 without leaking internals', () => {
+    const { host, status, json } = createHost({
+      url: '/api/v1/workouts',
+      requestId: 'req-safe-413',
+    });
+    const payloadError = Object.assign(new Error('request entity too large'), {
+      status: 413,
+      statusCode: 413,
+      type: 'entity.too.large',
+      name: 'PayloadTooLargeError',
+    });
+
+    filter.catch(payloadError, host);
+
+    expect(status).toHaveBeenCalledWith(413);
+    const responseBody = json.mock.calls[0]?.[0] as JsonBody;
+    expect(responseBody.statusCode).toBe(413);
+    expect(responseBody.code).toBe('PAYLOAD_TOO_LARGE');
+    expect(responseBody.message).toBe(
+      'Request body exceeds the configured size limit',
+    );
+    expect(JSON.stringify(responseBody)).not.toContain('entity too large');
+  });
+
   it('logs 500 errors with requestId and path without leaking them to the body', () => {
     const loggerError = jest
       .spyOn(Logger.prototype, 'error')

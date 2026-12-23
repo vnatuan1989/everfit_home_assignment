@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { AnomalyFlag } from '../anomaly-detection/anomaly-detection.types';
 import { NewPersonalRecordResponse } from '../personal-records/personal-records.types';
 import {
   LoggedWorkoutExercise,
@@ -73,5 +74,5 @@ export class WorkoutSessionResponseDto implements LoggedWorkoutSession {
   newPersonalRecords!: NewPersonalRecordResponse[];
 
   @ApiProperty({ type: 'array', items: { type: 'object' } })
-  anomaliesFlagged!: [];
+  anomaliesFlagged!: AnomalyFlag[];
 }

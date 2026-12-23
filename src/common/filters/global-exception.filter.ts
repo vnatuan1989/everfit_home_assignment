@@ -18,6 +18,11 @@ const VALIDATION_ERROR_CODE = 'VALIDATION_ERROR';
 const INTERNAL_ERROR_CODE = 'INTERNAL_SERVER_ERROR';
 const SERVICE_UNAVAILABLE_CODE = 'SERVICE_UNAVAILABLE';
 const APPLICATION_ERROR_CODE_PATTERN = /^[A-Z0-9_]{1,64}$/;
+const RATE_LIMIT_EXCEEDED_CODE = 'RATE_LIMIT_EXCEEDED';
+const RATE_LIMIT_EXCEEDED_MESSAGE = 'Too Many Requests';
+const PAYLOAD_TOO_LARGE_CODE = 'PAYLOAD_TOO_LARGE';
+const PAYLOAD_TOO_LARGE_MESSAGE =
+  'Request body exceeds the configured size limit';
 const HTTP_STATUS_BAD_REQUEST = 400;
 const HTTP_STATUS_UNAUTHORIZED = 401;
 const HTTP_STATUS_FORBIDDEN = 403;
@@ -25,6 +30,7 @@ const HTTP_STATUS_NOT_FOUND = 404;
 const HTTP_STATUS_CONFLICT = 409;
 const HTTP_STATUS_UNPROCESSABLE_ENTITY = 422;
 const HTTP_STATUS_TOO_MANY_REQUESTS = 429;
+const HTTP_STATUS_PAYLOAD_TOO_LARGE = 413;
 const HTTP_STATUS_INTERNAL_SERVER_ERROR = 500;
 const HTTP_STATUS_SERVICE_UNAVAILABLE = 503;
 
@@ -69,6 +75,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return exception.getStatus();
     }
 
+    if (isPayloadTooLargeError(exception)) {
+      return HTTP_STATUS_PAYLOAD_TOO_LARGE;
+    }
+
     return HTTP_STATUS_INTERNAL_SERVER_ERROR;
   }
 
@@ -80,6 +90,20 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     path: string;
   }): ErrorResponseDto {
     const { exception, statusCode, requestId, timestamp, path } = params;
+
+    if (statusCode === HTTP_STATUS_PAYLOAD_TOO_LARGE) {
+      return {
+        statusCode,
+        error: 'Payload Too Large',
+        code: PAYLOAD_TOO_LARGE_CODE,
+        errorCode: PAYLOAD_TOO_LARGE_CODE,
+        message: PAYLOAD_TOO_LARGE_MESSAGE,
+        details: [],
+        requestId,
+        timestamp,
+        path,
+      };
+    }
 
     if (statusCode >= HTTP_STATUS_INTERNAL_SERVER_ERROR) {
       const errorCode =
@@ -106,7 +130,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       error: parsed.error,
       code: parsed.code,
       errorCode: parsed.code,
-      message: parsed.message,
+      message:
+        statusCode === HTTP_STATUS_TOO_MANY_REQUESTS
+          ? RATE_LIMIT_EXCEEDED_MESSAGE
+          : parsed.message,
       details: parsed.details,
       requestId,
       timestamp,
@@ -219,6 +246,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       return VALIDATION_ERROR_CODE;
     }
 
+    if (statusCode === HTTP_STATUS_TOO_MANY_REQUESTS) {
+      return RATE_LIMIT_EXCEEDED_CODE;
+    }
+
     return this.resolveHttpErrorName(statusCode)
       .toUpperCase()
       .replace(/\s+/g, '_');
@@ -242,10 +273,32 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         return 'Too Many Requests';
       case HTTP_STATUS_SERVICE_UNAVAILABLE:
         return 'Service Unavailable';
+      case HTTP_STATUS_PAYLOAD_TOO_LARGE:
+        return 'Payload Too Large';
       default:
         return statusCode >= HTTP_STATUS_INTERNAL_SERVER_ERROR
           ? 'Internal Server Error'
           : 'Error';
     }
   }
+}
+
+function isPayloadTooLargeError(exception: unknown): boolean {
+  if (typeof exception !== 'object' || exception === null) {
+    return false;
+  }
+
+  const candidate = exception as {
+    status?: unknown;
+    statusCode?: unknown;
+    type?: unknown;
+    name?: unknown;
+  };
+
+  return (
+    candidate.status === HTTP_STATUS_PAYLOAD_TOO_LARGE ||
+    candidate.statusCode === HTTP_STATUS_PAYLOAD_TOO_LARGE ||
+    candidate.type === 'entity.too.large' ||
+    candidate.name === 'PayloadTooLargeError'
+  );
 }

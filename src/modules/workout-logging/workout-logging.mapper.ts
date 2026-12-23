@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { AnomalyFlag } from '../anomaly-detection/anomaly-detection.types';
 import { ExerciseType } from '../exercise-catalog/exercise-catalog.types';
 import { NewPersonalRecordResponse } from '../personal-records/personal-records.types';
 import {
@@ -22,6 +23,7 @@ type SessionWithExercises = Prisma.WorkoutSessionGetPayload<{
 export function toWorkoutSessionResponse(
   session: SessionWithExercises,
   newPersonalRecords: NewPersonalRecordResponse[] = [],
+  anomaliesFlagged: AnomalyFlag[] = [],
 ): LoggedWorkoutSession {
   const exercises = [...session.workoutExercises]
     .sort((left, right) => left.position - right.position)
@@ -35,7 +37,7 @@ export function toWorkoutSessionResponse(
     createdAt: session.createdAt.toISOString(),
     exercises,
     newPersonalRecords,
-    anomaliesFlagged: [],
+    anomaliesFlagged,
   };
 }
 
@@ -71,7 +73,11 @@ function toSourceType(value: string): SourceType {
 }
 
 function toExerciseType(value: string): ExerciseType {
-  return value === 'BODYWEIGHT' ? 'BODYWEIGHT' : 'WEIGHTED';
+  if (value === 'WEIGHTED' || value === 'BODYWEIGHT') {
+    return value;
+  }
+
+  throw new Error(`Unsupported exercise type snapshot '${value}'`);
 }
 
 function decimalToNumber(value: Prisma.Decimal): number {

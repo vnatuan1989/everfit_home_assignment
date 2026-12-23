@@ -7,6 +7,7 @@ import {
 } from '../../common/utils/utc-date.util';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { AnomalyDetectionService } from '../anomaly-detection/anomaly-detection.service';
 import {
   CatalogExercise,
   ExerciseType,
@@ -59,6 +60,7 @@ export class WorkoutLoggingService {
     private readonly unitConversionService: UnitConversionService,
     private readonly appConfigService: AppConfigService,
     private readonly personalRecordsService: PersonalRecordsService,
+    private readonly anomalyDetectionService: AnomalyDetectionService,
   ) {}
 
   async softDeleteWorkoutSession(
@@ -256,7 +258,27 @@ export class WorkoutLoggingService {
         })),
       });
 
-    return toWorkoutSessionResponse(createdSession, newPersonalRecords);
+    const anomaliesFlagged =
+      await this.anomalyDetectionService.evaluateAndPersistSessionAnomalies(
+        tx,
+        {
+          userId: input.userId,
+          sessionId: createdSession.id,
+          exercises: createdSession.workoutExercises.map((exercise) => ({
+            exerciseId: exercise.exerciseId,
+            sets: exercise.workoutSets.map((set) => ({
+              reps: set.reps,
+              weightKg: set.weightKg.toFixed(4),
+            })),
+          })),
+        },
+      );
+
+    return toWorkoutSessionResponse(
+      createdSession,
+      newPersonalRecords,
+      anomaliesFlagged,
+    );
   }
 
   private async replayOrRejectIdempotentRequest(
@@ -563,5 +585,9 @@ export class WorkoutLoggingService {
 }
 
 function toExerciseTypeSnapshot(value: string): ExerciseType {
-  return value === 'BODYWEIGHT' ? 'BODYWEIGHT' : 'WEIGHTED';
+  if (value === 'WEIGHTED' || value === 'BODYWEIGHT') {
+    return value;
+  }
+
+  throw new Error(`Unsupported exercise type snapshot '${value}'`);
 }

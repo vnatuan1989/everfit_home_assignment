@@ -1,4 +1,5 @@
 import { Controller, Get, Res } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import {
   ApiOkResponse,
   ApiOperation,
@@ -13,6 +14,7 @@ import { HealthService, HealthStatus } from './health.service';
 export class HealthController {
   constructor(private readonly healthService: HealthService) {}
 
+  @SkipThrottle()
   @Get(['health', 'api/v1/health'])
   @ApiOperation({ summary: 'Check application and database health' })
   @ApiOkResponse({

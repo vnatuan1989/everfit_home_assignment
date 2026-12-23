@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { AnomalyDetectionService } from '../anomaly-detection/anomaly-detection.service';
 import { ExerciseCatalogService } from '../exercise-catalog/exercise-catalog.service';
 import { PersonalRecordsService } from '../personal-records/personal-records.service';
 import { UnitConversionService } from '../unit-conversion/unit-conversion.service';
@@ -40,6 +41,7 @@ describe('WorkoutLoggingService soft delete', () => {
       {} as UnitConversionService,
       {} as AppConfigService,
       personalRecordsService as unknown as PersonalRecordsService,
+      {} as AnomalyDetectionService,
     );
   });
 

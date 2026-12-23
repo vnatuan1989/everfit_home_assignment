@@ -859,6 +859,9 @@ async function cleanupTestRows(prismaService: PrismaService): Promise<void> {
     return;
   }
 
+  await prismaService.workoutAnomaly.deleteMany({
+    where: { workoutSessionId: { in: sessionIds } },
+  });
   await prismaService.workoutSet.deleteMany({
     where: { workoutSessionId: { in: sessionIds } },
   });

@@ -5,13 +5,14 @@ import {
 import { Prisma } from '@prisma/client';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { AnomalyDetectionService } from '../anomaly-detection/anomaly-detection.service';
 import { CatalogExercise } from '../exercise-catalog/exercise-catalog.types';
 import { ExerciseCatalogService } from '../exercise-catalog/exercise-catalog.service';
+import { PersonalRecordsService } from '../personal-records/personal-records.service';
 import { KgStrategy } from '../unit-conversion/kg.strategy';
 import { LbStrategy } from '../unit-conversion/lb.strategy';
 import { UnitConversionRegistry } from '../unit-conversion/unit-conversion.registry';
 import { UnitConversionService } from '../unit-conversion/unit-conversion.service';
-import { PersonalRecordsService } from '../personal-records/personal-records.service';
 import { CreateWorkoutDto } from './create-workout.dto';
 import { WorkoutLoggingService } from './workout-logging.service';
 
@@ -55,6 +56,10 @@ describe('WorkoutLoggingService', () => {
     findActiveByName: jest.Mock;
   };
   let workoutLoggingService: WorkoutLoggingService;
+  let personalRecordsService: { evaluateAndPersistSessionPrs: jest.Mock };
+  let anomalyDetectionService: {
+    evaluateAndPersistSessionAnomalies: jest.Mock;
+  };
 
   beforeEach(() => {
     prismaService = {
@@ -85,16 +90,20 @@ describe('WorkoutLoggingService', () => {
       maxSetsPerExercise: 50,
     } as AppConfigService;
 
-    const personalRecordsService = {
+    personalRecordsService = {
       evaluateAndPersistSessionPrs: jest.fn().mockResolvedValue([]),
-    } as unknown as PersonalRecordsService;
+    };
+    anomalyDetectionService = {
+      evaluateAndPersistSessionAnomalies: jest.fn().mockResolvedValue([]),
+    };
 
     workoutLoggingService = new WorkoutLoggingService(
       prismaService as unknown as PrismaService,
       exerciseCatalogService as unknown as ExerciseCatalogService,
       unitConversionService,
       appConfigService,
-      personalRecordsService,
+      personalRecordsService as unknown as PersonalRecordsService,
+      anomalyDetectionService as unknown as AnomalyDetectionService,
     );
   });
 
@@ -176,6 +185,30 @@ describe('WorkoutLoggingService', () => {
       await workoutLoggingService.logWorkoutSession(inputWorkout)
     ).body;
 
+    expect(
+      personalRecordsService.evaluateAndPersistSessionPrs,
+    ).toHaveBeenCalledWith(
+      prismaService,
+      expect.objectContaining({
+        userId: USER_ID,
+        sessionId: SESSION_ID,
+      }),
+    );
+    expect(
+      anomalyDetectionService.evaluateAndPersistSessionAnomalies,
+    ).toHaveBeenCalledWith(
+      prismaService,
+      expect.objectContaining({
+        userId: USER_ID,
+        sessionId: SESSION_ID,
+        exercises: [
+          expect.objectContaining({
+            exerciseId: BENCH_PRESS_ID,
+          }),
+        ],
+      }),
+    );
+    expect(actualSession.anomaliesFlagged).toEqual([]);
     expect(prismaService.workoutSet.createMany).toHaveBeenCalledWith({
       data: [
         expect.objectContaining({
