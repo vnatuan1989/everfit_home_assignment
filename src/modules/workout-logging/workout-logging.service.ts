@@ -68,23 +68,41 @@ export class WorkoutLoggingService {
     input: DeleteWorkoutDto = {},
   ): Promise<SoftDeleteWorkoutResponse> {
     return this.prismaService.$transaction(async (tx) => {
-      const lockedSession =
-        await this.personalRecordsService.lockSessionForSoftDelete(
+      const requestedSessionId = sessionId.toLowerCase();
+      const session =
+        await this.personalRecordsService.findSessionForSoftDelete(
           tx,
-          sessionId,
+          requestedSessionId,
         );
 
-      if (!lockedSession || lockedSession.deletedAt) {
+      if (!session || session.deletedAt) {
         throwWorkoutSessionNotFound();
       }
 
-      const normalizedSessionId = lockedSession.id.toLowerCase();
+      const normalizedSessionId = session.id.toLowerCase();
       const exerciseIds = [
         ...(await this.personalRecordsService.findSessionExerciseIds(
           tx,
           normalizedSessionId,
         )),
       ].sort();
+
+      await this.personalRecordsService.lockPersonalRecordsForSoftDelete(
+        tx,
+        session.userId,
+        exerciseIds,
+      );
+
+      const lockedSession =
+        await this.personalRecordsService.lockSessionForSoftDelete(
+          tx,
+          normalizedSessionId,
+        );
+
+      if (!lockedSession || lockedSession.deletedAt) {
+        throwWorkoutSessionNotFound();
+      }
+
       const deletedAt = new Date();
 
       await this.personalRecordsService.softDeleteSession(tx, {

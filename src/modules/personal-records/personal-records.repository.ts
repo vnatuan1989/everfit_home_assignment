@@ -198,7 +198,21 @@ export class PersonalRecordsRepository {
     });
   }
 
-  async lockSessionForUpdate(
+  async findSessionForSoftDelete(
+    tx: TransactionClient,
+    sessionId: string,
+  ): Promise<LockedWorkoutSessionRow | null> {
+    return tx.workoutSession.findUnique({
+      where: { id: sessionId.toLowerCase() },
+      select: {
+        id: true,
+        userId: true,
+        deletedAt: true,
+      },
+    });
+  }
+
+  async lockSessionForNoKeyUpdate(
     tx: TransactionClient,
     sessionId: string,
   ): Promise<LockedWorkoutSessionRow | null> {
@@ -208,8 +222,8 @@ export class PersonalRecordsRepository {
         user_id AS "userId",
         deleted_at AS "deletedAt"
       FROM workout_sessions
-      WHERE id = ${sessionId}::uuid
-      FOR UPDATE
+      WHERE id = ${sessionId.toLowerCase()}::uuid
+      FOR NO KEY UPDATE
     `;
 
     return rows[0] ?? null;

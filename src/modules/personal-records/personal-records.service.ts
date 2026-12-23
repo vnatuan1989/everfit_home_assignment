@@ -54,6 +54,33 @@ export class PersonalRecordsService {
     return newPersonalRecords;
   }
 
+  async findSessionForSoftDelete(
+    tx: TransactionClient,
+    sessionId: string,
+  ): Promise<{
+    id: string;
+    userId: string;
+    deletedAt: Date | null;
+  } | null> {
+    return this.personalRecordsRepository.findSessionForSoftDelete(
+      tx,
+      sessionId.toLowerCase(),
+    );
+  }
+
+  async lockPersonalRecordsForSoftDelete(
+    tx: TransactionClient,
+    userId: string,
+    exerciseIds: string[],
+  ): Promise<void> {
+    const sortedExerciseIds = [...new Set(exerciseIds)].sort();
+    await this.personalRecordsRepository.lockPersonalRecordsForUpdate(
+      tx,
+      userId.toLowerCase(),
+      sortedExerciseIds,
+    );
+  }
+
   async lockSessionForSoftDelete(
     tx: TransactionClient,
     sessionId: string,
@@ -62,14 +89,20 @@ export class PersonalRecordsService {
     userId: string;
     deletedAt: Date | null;
   } | null> {
-    return this.personalRecordsRepository.lockSessionForUpdate(tx, sessionId);
+    return this.personalRecordsRepository.lockSessionForNoKeyUpdate(
+      tx,
+      sessionId.toLowerCase(),
+    );
   }
 
   async findSessionExerciseIds(
     tx: TransactionClient,
     sessionId: string,
   ): Promise<string[]> {
-    return this.personalRecordsRepository.findSessionExerciseIds(tx, sessionId);
+    return this.personalRecordsRepository.findSessionExerciseIds(
+      tx,
+      sessionId.toLowerCase(),
+    );
   }
 
   async softDeleteSession(

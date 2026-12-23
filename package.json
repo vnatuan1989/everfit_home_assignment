@@ -18,7 +18,10 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "bench:seed": "ts-node scripts/seed-benchmark-data.ts",
+    "bench:explain": "ts-node scripts/run-explain-benchmarks.ts",
+    "bench:cleanup": "ts-node scripts/seed-benchmark-data.ts --cleanup"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

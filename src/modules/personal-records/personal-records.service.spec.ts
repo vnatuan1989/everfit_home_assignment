@@ -19,7 +19,10 @@ const INVALIDATED_AT = new Date('2026-12-23T06:00:00.000Z');
 
 describe('PersonalRecordsService rebuild', () => {
   let repository: {
+    findSessionForSoftDelete: jest.Mock;
     lockPersonalRecordsForUpdate: jest.Mock;
+    lockSessionForNoKeyUpdate: jest.Mock;
+    findSessionExerciseIds: jest.Mock;
     invalidateHistoryForSession: jest.Mock;
     findActiveSessionsForExercise: jest.Mock;
     replaceSnapshot: jest.Mock;
@@ -30,7 +33,10 @@ describe('PersonalRecordsService rebuild', () => {
 
   beforeEach(() => {
     repository = {
+      findSessionForSoftDelete: jest.fn(),
       lockPersonalRecordsForUpdate: jest.fn(),
+      lockSessionForNoKeyUpdate: jest.fn(),
+      findSessionExerciseIds: jest.fn(),
       invalidateHistoryForSession: jest.fn(),
       findActiveSessionsForExercise: jest.fn(),
       replaceSnapshot: jest.fn(),
@@ -273,5 +279,57 @@ describe('PersonalRecordsService rebuild', () => {
         newBestValueKg: 95,
       },
     ]);
+  });
+
+  it('reads session metadata without locking and lowercases the session id', async () => {
+    repository.findSessionForSoftDelete.mockResolvedValue({
+      id: DELETED_SESSION_ID,
+      userId: USER_ID,
+      deletedAt: null,
+    });
+
+    await service.findSessionForSoftDelete(
+      tx,
+      DELETED_SESSION_ID.toUpperCase(),
+    );
+
+    expect(repository.findSessionForSoftDelete).toHaveBeenCalledWith(
+      tx,
+      DELETED_SESSION_ID,
+    );
+  });
+
+  it('locks personal records in repository order after normalizing ids', async () => {
+    repository.lockPersonalRecordsForUpdate.mockResolvedValue([]);
+
+    await service.lockPersonalRecordsForSoftDelete(tx, USER_ID.toUpperCase(), [
+      PUSH_UP_ID,
+      BENCH_ID,
+      PUSH_UP_ID,
+    ]);
+
+    expect(repository.lockPersonalRecordsForUpdate).toHaveBeenCalledWith(
+      tx,
+      USER_ID,
+      [BENCH_ID, PUSH_UP_ID],
+    );
+  });
+
+  it('locks the workout session with FOR NO KEY UPDATE semantics', async () => {
+    repository.lockSessionForNoKeyUpdate.mockResolvedValue({
+      id: DELETED_SESSION_ID,
+      userId: USER_ID,
+      deletedAt: null,
+    });
+
+    await service.lockSessionForSoftDelete(
+      tx,
+      DELETED_SESSION_ID.toUpperCase(),
+    );
+
+    expect(repository.lockSessionForNoKeyUpdate).toHaveBeenCalledWith(
+      tx,
+      DELETED_SESSION_ID,
+    );
   });
 });
