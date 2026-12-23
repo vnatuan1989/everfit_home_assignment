@@ -353,7 +353,7 @@ Development is organized into incremental phases, verified via `git log`:
 | Phase 6 (`P10` / `P10a`) | `bb18495` | Global `@nestjs/throttler` rate limiting (`429 RATE_LIMIT_EXCEEDED`, `/health` exempt), `413 PAYLOAD_TOO_LARGE`, non-blocking `AnomalyDetectionModule` inside POST tx, PG16 `MAX(weight_kg)` pushdown & DB `NOW()` window (`P10a`), security regression E2E (`23` unit suites / `100` tests, `7` E2E suites / `51` tests) |
 | Docs checkpoint | `18b7fc3` | Updated `AI_WORKFLOW.md` with `P09`–`P10a` review findings and git hashes |
 | Phase 6 (`P11`) | `7291cfc` | 50K+ dataset generator (`60,144` sets), live PG16 `EXPLAIN (ANALYZE, BUFFERS)` notes, `tsconfig.build.json` exclude fix, concurrency stress suite, and real `40P01` soft-delete deadlock lock-order fix (`23` unit suites / `105` tests, `8` E2E suites / `55` tests) |
-| Phase 7 (`P12`) | Release commit | Final root `README.md`, documentation reconciliation, clean Docker smoke verification, and final audit |
+| Phase 7 (`P12`) | `f76fef0` | Final root `README.md`, documentation reconciliation, clean Docker smoke verification, and final audit |
 
 ## 6. Key Takeaway
 
