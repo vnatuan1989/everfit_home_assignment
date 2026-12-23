@@ -3,7 +3,7 @@
 **Document:** REST API Specification  
 **Version:** 1.0  
 **Status:** Approved  
-**Last Updated:** 2026-12-21  
+**Last Updated:** 2026-12-23 (reconciled against live controllers, DTOs, and `GlobalExceptionFilter`)
 
 ---
 
@@ -17,12 +17,13 @@
 ### 1.2. Data Formats
 - **Identifiers:** `UUID v4` (e.g., `550e8400-e29b-41d4-a716-446655440000`).
 - **Timestamps:** ISO-8601 UTC strings (e.g., `2026-12-21T08:00:00.000Z`). Inputs with timezone offsets (e.g., `2026-12-21T15:00:00+07:00`) are normalized to UTC.
-- **Weights:** Returned as numbers rounded to 2 decimal places for display (stored internally as `NUMERIC(12,4)` in `kg`). Supported units in v1: `kg`, `lb` (case-insensitive on input, normalized to lowercase in responses).
+- **Weights:** Stored internally as `NUMERIC(12,4)` in `kg`. History and personal-record display values are rounded to 2 decimal places. `POST /api/v1/workouts` returns `weightKg` with up to 4 decimal places (`toFixed(4)`). Supported units in v1: `kg`, `lb` (case-insensitive on input, normalized to lowercase in responses).
 
 ### 1.3. Standard Headers
 | Header | Direction | Description |
 |---|---|---|
-| `Idempotency-Key` | Request (Optional on `POST /workouts`) | Client-generated unique key (max 128 chars) to safely retry bulk workout creation. |
+| `Idempotency-Key` | Request (Optional on `POST /workouts`) | Client-generated unique key, 1–128 characters matching `/^[A-Za-z0-9._:-]+$/`, to safely retry bulk workout creation. Invalid keys return `400 IDEMPOTENCY_KEY_INVALID`. |
+| `X-Idempotency-Replay` | Response | Set to `true` when `POST /api/v1/workouts` replays a previously completed idempotent request. |
 | `X-Request-Id` | Request / Response | Correlation ID for structured Pino logging and error tracing. Auto-generated if omitted. |
 
 ### 1.4. Standard Error Envelope
@@ -33,6 +34,7 @@ All non-2xx responses follow a consistent JSON structure:
   "statusCode": 422,
   "error": "Unprocessable Entity",
   "code": "INVALID_EXERCISE_WEIGHT",
+  "errorCode": "INVALID_EXERCISE_WEIGHT",
   "message": "Weighted exercise 'Barbell Bench Press' requires weight > 0.",
   "details": [
     {
@@ -41,20 +43,24 @@ All non-2xx responses follow a consistent JSON structure:
     }
   ],
   "requestId": "req_01JFW8X9K2M4N6P8Q0R2S4T6",
-  "timestamp": "2026-12-21T08:15:30.123Z"
+  "timestamp": "2026-12-21T08:15:30.123Z",
+  "path": "/api/v1/workouts"
 }
 ```
 
+`code` and `errorCode` carry the same application code. `path` is the request URL. Production `500`/`503` responses hide stack traces, SQL text, and Prisma metadata.
+
 ### 1.5. Limits & Abuse Protection
-- **Rate Limiting:** Configurable per IP / `userId` (default: 100 requests / minute). Exceeding returns `429 Too Many Requests`.
-- **Payload Limits:** Max request body `256 KB`, max `50` exercises per session, max `50` sets per exercise.
+- **Rate Limiting:** Global `@nestjs/throttler` guard, default `RATE_LIMIT_MAX=100` requests per `RATE_LIMIT_TTL_MS=60000`. Exceeding returns `429 RATE_LIMIT_EXCEEDED`. `GET /health` and `GET /api/v1/health` are excluded (`@SkipThrottle()`).
+- **Payload Limits:** Max request body `BODY_LIMIT` (default `1mb`), max `50` exercises per session, max `50` sets per exercise. Oversized bodies return `413 PAYLOAD_TOO_LARGE`.
+- **Swagger:** `GET /api/docs` is served only when `NODE_ENV` is not `production`. In production the route returns `404`.
 
 ---
 
 ## 2. Health Check
 
-### `GET /api/v1/health`
-Verifies application and PostgreSQL connectivity.
+### `GET /health` and `GET /api/v1/health`
+Verifies application and PostgreSQL connectivity. Both paths share one handler and skip rate limiting.
 
 **Response `200 OK`:**
 ```json
@@ -64,6 +70,8 @@ Verifies application and PostgreSQL connectivity.
   "timestamp": "2026-12-21T08:00:00.000Z"
 }
 ```
+
+**Response `503 Service Unavailable`:** same body with `"status": "error"` and `"database": "down"`. The error envelope is not used for this handler; it returns the health payload and sets HTTP `503`.
 
 ---
 
@@ -75,7 +83,7 @@ Lists active exercises from the controlled catalog with their muscle-group mappi
 **Query Parameters:**
 | Param | Type | Required | Description |
 |---|---|---|---|
-| `search` | `string` | No | Case-insensitive partial match on exercise `name` (uses `pg_trgm` GIN index). |
+| `search` | `string` | No | Case-insensitive partial match on exercise `name` (max 150 chars). A `pg_trgm` GIN index exists on `exercises.name`; the live query uses Prisma `contains` with `mode: 'insensitive'`. |
 | `muscleGroup` | `string` | No | Filter by muscle group `code` (e.g., `CHEST`) or `UUID`. |
 | `exerciseType` | `string` | No | Filter by `WEIGHTED` or `BODYWEIGHT`. |
 
@@ -101,6 +109,20 @@ Lists active exercises from the controlled catalog with their muscle-group mappi
 
 ### `GET /api/v1/muscle-groups`
 Lists all active muscle groups.
+
+**Response `200 OK`:**
+```json
+{
+  "data": [
+    {
+      "id": "b1b2c3d4-e5f6-4789-abcd-1234567890ab",
+      "code": "CHEST",
+      "name": "Chest",
+      "isActive": true
+    }
+  ]
+}
+```
 
 ---
 
@@ -189,8 +211,12 @@ Creates a workout session containing one or more exercises and sets in a single 
 ```
 
 **Idempotency Behavior:**
-- Same `(userId, Idempotency-Key)` + identical payload $\rightarrow$ returns cached `201` response body without creating a duplicate session.
-- Same `(userId, Idempotency-Key)` + different payload $\rightarrow$ `409 Conflict` (`IDEMPOTENCY_PAYLOAD_MISMATCH`).
+- Same `(userId, Idempotency-Key)` + identical payload $\rightarrow$ returns cached `201` response body without creating a duplicate session, and sets `X-Idempotency-Replay: true`.
+- Same `(userId, Idempotency-Key)` + different payload $\rightarrow$ `409 Conflict` (`IDEMPOTENCY_KEY_PAYLOAD_MISMATCH`).
+- Same `(userId, Idempotency-Key)` while the original request is still processing $\rightarrow$ `409 Conflict` (`IDEMPOTENCY_KEY_IN_PROGRESS`).
+- Payload hashes are SHA-256 of the canonical request body and compared with `timingSafeEqual`.
+
+Anomaly flags (`WEIGHT_SPIKE`, `EXCESSIVE_SETS`, `EXCESSIVE_REPS`, `HIGH_FREQUENCY_LOGGING`) may appear in `anomaliesFlagged`. They do not reject the write.
 
 ---
 
@@ -233,8 +259,8 @@ Returns paginated active workout sessions (`deleted_at IS NULL`) ordered determi
 |---|---|---|---|---|
 | `exerciseName` | `string` | No | — | Case-insensitive partial match against `exercise_name_snapshot` (uses `pg_trgm` GIN index). |
 | `muscleGroup` | `string` | No | — | Filter by muscle group `code` (e.g., `CHEST`) or `UUID`. |
-| `fromDate` | `string` | No | — | ISO-8601 start boundary (inclusive). Date-only values default to `00:00:00Z`. |
-| `toDate` | `string` | No | — | ISO-8601 end boundary (inclusive). Date-only values default to `23:59:59.999Z`. |
+| `fromDate` | `string` | No | — | Inclusive start boundary. Date-only values use `startOfUtcDay` (`00:00:00.000Z`). |
+| `toDate` | `string` | No | — | Inclusive end boundary. Date-only values use the half-open window `[startOfUtcDay, nextUtcDayStart)` (`workout_date < nextUtcDayStart`). Timestamp values are inclusive (`workout_date <= toDate`). |
 | `unit` | `string` | No | `kg` | Target display unit (`kg`, `lb`, etc.). Converts `weight_kg` via `UnitConversionRegistry`. |
 | `limit` | `integer` | No | `20` | Page size (`1` to `100`). |
 | `cursor` | `string` | No | — | Opaque Base64URL-encoded JSON cursor `{ "workoutDate": "...", "id": "..." }`. |
@@ -344,6 +370,8 @@ Returns current active PR snapshots directly from `personal_records`.
 }
 ```
 
+When no matching snapshots exist, the handler returns `200` with `"records": null` and `"message": "No personal records found for the specified filters."`.
+
 ---
 
 ### `GET /api/v1/users/:userId/personal-records/history`
@@ -412,9 +440,13 @@ Compares **Period-Best** performance for a given user and exercise across two ti
 | `400` | `UNSUPPORTED_UNIT` | Weight unit not registered in `UnitConversionRegistry`. |
 | `400` | `INVALID_CURSOR` | Malformed or tampered pagination cursor. |
 | `400` | `INVALID_DATE_RANGE` | `fromDate` is after `toDate`. |
+| `400` | `IDEMPOTENCY_KEY_INVALID` | `Idempotency-Key` is empty, longer than 128 characters, or contains characters outside `/^[A-Za-z0-9._:-]+$/`. |
 | `404` | `WORKOUT_SESSION_NOT_FOUND` | Session ID does not exist or is already soft-deleted. |
-| `409` | `IDEMPOTENCY_PAYLOAD_MISMATCH` | `Idempotency-Key` reused with a different request payload. |
+| `409` | `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` | `Idempotency-Key` reused with a different request payload. |
+| `409` | `IDEMPOTENCY_KEY_IN_PROGRESS` | `Idempotency-Key` is already processing for this user. |
+| `413` | `PAYLOAD_TOO_LARGE` | Request body exceeds `BODY_LIMIT`. |
 | `422` | `EXERCISE_NOT_FOUND_OR_INACTIVE` | Referenced exercise is not in the active controlled catalog. |
 | `422` | `INVALID_EXERCISE_WEIGHT` | `WEIGHTED` exercise with `weight = 0` or `BODYWEIGHT` exercise with `weight > 0`. |
 | `429` | `RATE_LIMIT_EXCEEDED` | Client exceeded configured request rate limit. |
 | `500` | `INTERNAL_SERVER_ERROR` | Unexpected server error (stack trace hidden in production, logged with `requestId`). |
+| `503` | `SERVICE_UNAVAILABLE` | Service unavailable. Health checks that fail the PostgreSQL ping return the health payload with HTTP `503` rather than this envelope. |

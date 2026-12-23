@@ -8,7 +8,7 @@ AI tools were used as engineering assistants throughout the assignment.
 |---|---|
 | ChatGPT | Requirement analysis, business-rule clarification, architecture and database design, trade-off analysis, test planning, debugging support, and documentation |
 | Cursor | Focused code generation, implementation assistance, refactoring, and automated test authoring within scoped prompts |
-| Gemini | Prompt scoping (`P00`–`P07`), code & security review, verification-gate auditing, cross-module debugging support (`P1012`), and interview/verification documentation |
+| Gemini | Prompt scoping (`P00`–`P12`), code & security review, verification-gate auditing, cross-module debugging support (`P1012`), and interview/verification documentation |
 | Git | Version control and tracking iterative development |
 | Docker | Local PostgreSQL 16 environment, non-root production-mode container builds, and integration testing |
 
@@ -321,7 +321,7 @@ AI assistance does not replace engineering ownership.
 
 The developer is responsible for:
 
-- Validating business requirements and spec alignment (for example, noting the naming difference between `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` in code/tests and `IDEMPOTENCY_PAYLOAD_MISMATCH` in `API_SPECIFICATION.md` for final doc reconciliation in `P12`).
+- Validating business requirements and spec alignment (for example, reconciling `IDEMPOTENCY_KEY_PAYLOAD_MISMATCH` in code/tests with `API_SPECIFICATION.md` during `P12`).
 - Reviewing architectural decisions and rejecting unsafe or unnecessary shortcuts.
 - Identifying incorrect or incomplete AI suggestions across module boundaries (not just single-file diffs).
 - Understanding generated code, SQL constraints, migration parity, and transaction/locking semantics (`READ COMMITTED`, `ON CONFLICT DO NOTHING`, `ON DELETE RESTRICT`).
@@ -353,7 +353,7 @@ Development is organized into incremental phases, verified via `git log`:
 | Phase 6 (`P10` / `P10a`) | `bb18495` | Global `@nestjs/throttler` rate limiting (`429 RATE_LIMIT_EXCEEDED`, `/health` exempt), `413 PAYLOAD_TOO_LARGE`, non-blocking `AnomalyDetectionModule` inside POST tx, PG16 `MAX(weight_kg)` pushdown & DB `NOW()` window (`P10a`), security regression E2E (`23` unit suites / `100` tests, `7` E2E suites / `51` tests) |
 | Docs checkpoint | `18b7fc3` | Updated `AI_WORKFLOW.md` with `P09`–`P10a` review findings and git hashes |
 | Phase 6 (`P11`) | `7291cfc` | 50K+ dataset generator (`60,144` sets), live PG16 `EXPLAIN (ANALYZE, BUFFERS)` notes, `tsconfig.build.json` exclude fix, concurrency stress suite, and real `40P01` soft-delete deadlock lock-order fix (`23` unit suites / `105` tests, `8` E2E suites / `55` tests) |
-| Phase 7 (`P12`) | Planned | Final root `README.md`, documentation reconciliation, clean Docker smoke verification, and final audit |
+| Phase 7 (`P12`) | Release commit | Final root `README.md`, documentation reconciliation, clean Docker smoke verification, and final audit |
 
 ## 6. Key Takeaway
 

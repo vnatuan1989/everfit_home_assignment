@@ -112,6 +112,8 @@ Planning Time: 0.904 ms
 Execution Time: 0.353 ms
 ```
 
+Note: Q1b reused the page-1 `nextCursor` (`workoutDate` `2026-06-25 06:09:42.296+00`, `id` `bbbbbbbb-0001-4000-8000-00000000042a`). This measurement is history page 2, not the deep tail of the heavy user's history.
+
 ### Q2 — Workout history muscleGroup filter + date range
 
 ```
@@ -337,6 +339,8 @@ Planning:
 Planning Time: 1.488 ms
 Execution Time: 10.086 ms
 ```
+
+Note: the Q7 top plan node reports `Buffers: shared hit=2331`. The Nested Loop child `Index Scan using idx_wset_session` reports `Buffers: shared hit=2109`. `2331` is the Q7 total; `2109` is the sets-index child.
 
 ### Q8 — Anomaly high-frequency COUNT(*) window on created_at
 
