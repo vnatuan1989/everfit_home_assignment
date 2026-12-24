@@ -30,7 +30,7 @@ src/
 prisma/                   schema, SQL migration, catalog seed
 scripts/                  50K+ benchmark seed / EXPLAIN / cleanup
 test/                     E2E suites against live PostgreSQL 16
-ai_docs/                  workflow, ADRs, prompt tracker
+ai_docs/                  ADRs, verification log, prompt tracker
 application_docs/         requirements, SDD, ERD, API spec, performance notes
 ```
 
@@ -50,11 +50,12 @@ cp .env.example .env
 
 ## Docker Compose quick start
 
-Compose services: `postgres` (`postgres:16-alpine`, host `127.0.0.1:5432`) and `app` (host `127.0.0.1:3000`). The production runner image installs production dependencies only (`npm ci --omit=dev`) and does not include the Prisma CLI, so migrate and seed run from the host against the published Postgres port.
+Compose services: `postgres` (`postgres:16-alpine`, host `127.0.0.1:5432`) and `app` (host `127.0.0.1:3000`). The production runner image installs production dependencies only (`npm ci --omit=dev`) and does not include the Prisma CLI, so generate, migrate, and seed run from the host against the published Postgres port.
 
 ```bash
 docker compose up -d postgres
 npm install
+npx prisma generate
 npx prisma migrate deploy
 npm run db:seed
 docker compose up -d --build app
@@ -81,11 +82,12 @@ Stop the API container with `docker compose stop app`. Postgres data lives in th
 
 ## Local development
 
-Start only PostgreSQL, install dependencies, apply migrations, seed the catalog, then run the Nest watcher:
+Start only PostgreSQL, install dependencies, generate the Prisma client, apply migrations, seed the catalog, then run the Nest watcher:
 
 ```bash
 docker compose up -d postgres
 npm install
+npx prisma generate
 npx prisma migrate deploy
 npm run db:seed
 npm run start:dev
